@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="ka">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>GeoTV Hub — ქართული ტელეარხები</title>
+<meta name="description" content="ულტრა-სწრაფი ვებ-ჰაბი ქართული უფასო სატელევიზიო არხებისთვის. ხსნის პირდაპირ index.html-ით, სერვერის გარეშე.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="logo">GeoTV <b>Hub</b></div>
+  <div class="sub">ქართული არხები • უფასო • რეკლამების გარეშე</div>
+  <div class="spacer"></div>
+  <button class="btn icon" id="reloadBtn" title="ხელახლა დაკავშირება">⟳</button>
+  <button class="btn icon" id="fsBtn" title="სრული ეკრანი (F)">⛶</button>
+  <button class="btn icon" id="muteBtn" title="ხმა (M)">🔊</button>
+  <button class="btn icon" id="pipBtn" title="Picture-in-Picture (I)">⧉</button>
+  <button class="btn" id="favBtn" title="მხოლოდ რჩეულები">★ რჩეული</button>
+  <button class="btn" id="settingsBtn" title="არხების მართვა">⚙ პარამეტრები</button>
+  <button class="btn" id="airplayBtn" title="AirPlay (Safari)">AirPlay</button>
+</header>
+
+<main>
+  <div class="stage">
+    <div class="screen" id="screen">
+      <video id="video" playsinline controls autoplay
+             x-webkit-airplay="allow" airplay="allow"
+             webkit-playsinline="webkit-playsinline"></video>
+      <div class="osd" id="osd"></div>
+      <div class="badge-dead" id="badgeDead">● OFFLINE</div>
+      <div class="center-msg" id="centerMsg" style="display:none"></div>
+      <div class="statusbar">
+        <b id="statusName">—</b>
+        <span class="st" id="statusSt">● connecting…</span>
+      </div>
+    </div>
+  </div>
+
+  <aside>
+    <div class="aside-head">
+      <span>არხები</span>
+      <button class="btn icon" id="collapseBtn" title="Theater Mode (S)">◀</button>
+    </div>
+    <div class="filterbar">
+      <button class="fbtn on" data-f="all">ყველა</button>
+      <button class="fbtn" data-f="fav">★ რჩეული</button>
+    </div>
+    <div class="chlist" id="chlist"></div>
+  </aside>
+</main>
+
+<footer>
+  <span><kbd>1–9</kbd> არხი</span>
+  <span><kbd>↑ ↓</kbd>/<kbd>P N</kbd> გადართვა</span>
+  <span><kbd>F</kbd> სრული ეკრანი</span>
+  <span><kbd>M</kbd> ხმა</span>
+  <span><kbd>I</kbd> PiP</span>
+  <span><kbd>S</kbd> პანელი</span>
+</footer>
+
+<div class="overlay" id="overlay">
+  <div class="modal" role="dialog" aria-label="არხების მართვა">
+    <h2>⚙ არხების მართვა</h2>
+    <div class="row">
+      <button class="btn" id="addRow">+ ახალი არხი</button>
+      <button class="btn danger" id="resetModal">↺ სტანდარტულზე დაბრუნება</button>
+    </div>
+    <div class="mlist" id="mList"></div>
+    <div class="foot">
+      <button class="btn" id="closeModal">გაუქმება</button>
+      <button class="btn primary" id="saveModal">შენახვა</button>
+    </div>
+  </div>
+</div>
+
+<div class="tip" id="tip"></div>
+
+<!-- hls.js loads async (non-blocking) via app.js ensureHls(); a static tag here would delay DOMContentLoaded past the 300ms budget on slow networks -->
+<script src="app.js"></script>
+</body>
+</html>

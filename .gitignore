@@ -1,0 +1,5 @@
+research/
+concepts/
+*.png
+.vercel/
+node_modules/
