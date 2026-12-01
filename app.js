@@ -146,6 +146,19 @@ function play(idx, why) {
   loadUrl(idx, url, token, why || 'select');
 }
 
+function tryPlay() {
+  var p = video.play();
+  if (p && p.catch) {
+    p.catch(function () {
+      // autoplay blocked → retry muted (browsers allow muted autoplay)
+      video.muted = true;
+      var p2 = video.play();
+      if (p2 && p2.catch) p2.catch(function () {});
+      showOsd('🔇 ავტოპლეი ხმაგარეშედ — დააჭირეთ 🔊 ღილაკს ხმის ჩასართავად');
+    });
+  }
+}
+
 function loadUrl(idx, url, token, why) {
   destroyHls();
   if (token !== switchToken) return; // user already switched elsewhere
@@ -154,7 +167,7 @@ function loadUrl(idx, url, token, why) {
     // Safari / iOS: native HLS → best for AirPlay
     centerMsg.style.display = 'none';
     video.src = url;
-    video.play().catch(function () {});
+    tryPlay();
     video.onerror = function () { tryFallback(idx, token, why); };
     video.addEventListener('loadeddata', function onld() {
       video.removeEventListener('loadeddata', onld);
@@ -185,7 +198,7 @@ function loadUrl(idx, url, token, why) {
       if (token !== switchToken) return;
       started = true;
       centerMsg.style.display = 'none';
-      video.play().catch(function () {});
+      tryPlay();
     });
     hls.on(Hls.Events.FRAG_LOADED, function () {
       if (token === switchToken) updateStatusUI('on');
