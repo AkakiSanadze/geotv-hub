@@ -9,7 +9,8 @@ var DEFAULT_CHANNELS = [
       'http://nue01-edge01.itdc.ge/rustavi2hqnew/index.m3u8',
       'http://md-store4.tulix.tv/rustavi2/index.m3u8',
       'http://dvrfl05.bozztv.com/gin-rustavi2/index.m3u8'
-  ], note: 'ოფიციალური ღია HLS ამ წუთას გათიშულია — სცადეთ Settings-იდან ახალი URL' },
+  ], vlcUrl: 'http://nue01-edge01.itdc.ge/rustavi2hqnew/mpegts',
+     note: 'ბრაუზერისთვის ღია HLS ამ წუთას გათიშულია — VLC-ში (ტელეფონი/PC) მუშაობს' },
   { name: 'ფორმულა (Formula)', urls: [
       'https://c4635.cdn.xsg.ge/c4635/TVFormula/index.m3u8',
       'https://tv.cdn.xsg.ge/c4635/TVFormula/playlist.m3u8'
@@ -30,9 +31,18 @@ var DEFAULT_CHANNELS = [
   { name: 'მთავარი არხი (Mtavari)', urls: [
       'https://bozztv.com/36bay2/mtavariarxi/playlist.m3u8'
   ], note: 'წყარო ამ წუთას მიუწვდომელია' },
+  { name: 'Euronews Georgia (VLC)', urls: [
+      'http://nue01-edge01.itdc.ge/euronewsgeorgia/mpegts'
+  ], vlcUrl: 'http://nue01-edge01.itdc.ge/euronewsgeorgia/mpegts',
+     note: 'მხოლოდ VLC-ში მუშაობს (ტელეფონი/PC) — ბრაუზერს TS ფორმატი არ უჯდება' },
+  { name: 'TV პირველი (VLC)', urls: [
+      'http://nue01-edge01.itdc.ge/pirvelitv/mpegts'
+  ], vlcUrl: 'http://nue01-edge01.itdc.ge/pirvelitv/mpegts',
+     note: 'მხოლოდ VLC-ში მუშაობს (ტელეფონი/PC) — ბრაუზერს TS ფორმატი არ უჯდება' },
   { name: 'Apsua TV', urls: [
       'https://gcmx3v3owcj.a.trbcdn.net/livemaster/ba7pu_fgej0zelpw.smil/playlist.m3u8?blstid=null'
-  ], note: 'CORS არ აქვს — შესაძლოა არ გაიხსნას ბრაუზერში' }
+  ], vlcUrl: 'https://gcmx3v3owcj.a.trbcdn.net/livemaster/ba7pu_fgej0zelpw.smil/playlist.m3u8?blstid=null',
+     note: 'CORS არ აქვს — ბრაუზერში იბლოკება, VLC-ში მუშაობს' }
 ];
 
 var LS_KEY = 'geotv_hub_v1';
@@ -43,18 +53,41 @@ function loadState() {
     var raw = localStorage.getItem(LS_KEY);
     if (raw) {
       var s = JSON.parse(raw);
-      if (s && Array.isArray(s.channels) && s.channels.length) return s;
+      if (s && Array.isArray(s.channels) && s.channels.length) return migrate(s);
     }
   } catch (e) { /* corrupted or blocked storage — fall back to defaults */ }
-  return {
+  var fresh = {
     channels: deepCopy(DEFAULT_CHANNELS),
     lastChannel: 0,
     volume: 1,
     muted: false,
     favorites: [],
     collapsed: false,
-    filter: 'all'
+    filter: 'all',
+    version: 2
   };
+  return fresh;
+}
+/* v2 migration: keep user's channels/edits, append newly added default channels,
+   and attach vlcUrl/note updates for channels that match default names */
+function migrate(s) {
+  if (s.version === 2) return s;
+  var have = {};
+  s.channels.forEach(function (c) { have[c.name] = true; });
+  DEFAULT_CHANNELS.forEach(function (d) {
+    if (!have[d.name]) s.channels.push(deepCopy(d));
+  });
+  s.channels.forEach(function (c) {
+    for (var i = 0; i < DEFAULT_CHANNELS.length; i++) {
+      var d = DEFAULT_CHANNELS[i];
+      if (d.name === c.name && !c.vlcUrl && d.vlcUrl) {
+        c.vlcUrl = d.vlcUrl;
+        if (d.note) c.note = d.note;
+      }
+    }
+  });
+  s.version = 2;
+  return s;
 }
 function deepCopy(a) { return JSON.parse(JSON.stringify(a)); }
 function saveState() {
@@ -159,10 +192,46 @@ function tryPlay() {
   }
 }
 
+/* preflight: is this host reachable at all? (no-cors: opaque response = reachable,
+   regardless of CORS — dead hosts fail fast instead of burning the player's own timeouts) */
+function probeReachable(url, ms) {
+  return new Promise(function (res) {
+    var done = false;
+    var ctl = window.AbortController ? new AbortController() : null;
+    var t = setTimeout(function () {
+      if (ctl) { try { ctl.abort(); } catch (e) {} }
+      if (!done) { done = true; res(false); }
+    }, ms);
+    try {
+      fetch(url, { cache: 'no-store', mode: 'no-cors', signal: ctl ? ctl.signal : undefined })
+        .then(function (r) {
+          if (!done) { done = true; clearTimeout(t); res(true); }
+          if (ctl) { try { ctl.abort(); } catch (e) {} }  // stop the body transfer (live TS never ends)
+        })
+        .catch(function () { if (!done) { done = true; clearTimeout(t); res(false); } });
+    } catch (e) { if (!done) { done = true; clearTimeout(t); res(false); } }
+  });
+}
+
 function loadUrl(idx, url, token, why) {
   destroyHls();
   if (token !== switchToken) return; // user already switched elsewhere
+  var ch = store.channels[idx];
+  // preflight chain: start at urlIndex, skip unreachable hosts in ~6s each
+  function chain(i) {
+    if (token !== switchToken) return;
+    if (!ch || i >= ch.urls.length) { tryFallback(idx, token, 'exhausted'); return; }
+    urlIndex = i;
+    probeReachable(ch.urls[i], 6000).then(function (ok) {
+      if (token !== switchToken) return;
+      if (ok) startPlayer(idx, ch.urls[i], token, why);
+      else chain(i + 1);
+    });
+  }
+  chain(urlIndex);
+}
 
+function startPlayer(idx, url, token, why) {
   if (IS_NATIVE) {
     // Safari / iOS: native HLS → best for AirPlay
     centerMsg.style.display = 'none';
@@ -244,10 +313,36 @@ function tryFallback(idx, token, why) {
     loadUrl(idx, ch.urls[next], token, 'fallback');
   } else {
     updateStatusUI('off');
-    showCenter('არხი ამ წუთას მიუწვდომელია' +
-      (ch.note ? '<br><small>' + escapeHtml(ch.note) + '</small>' : '') +
-      '<br><small>Settings ⚙-დან შეგიძლიათ URL-ის შეცვლა</small>');
+    var html = 'არხი ამ წუთას მიუწვდომელია' +
+      (ch.note ? '<br><small>' + escapeHtml(ch.note) + '</small>' : '');
+    if (ch.vlcUrl) {
+      html += '<br><button class="btn" id="vlcCopy" style="margin-top:8px">📋 VLC-სთვის ბმულის დაკოპირება</button>' +
+        '<input readonly id="vlcUrlBox" class="vlcbox" value="' + escapeHtml(ch.vlcUrl) + '" onclick="this.select()">' +
+        '<br><small>VLC (iPhone / Android / PC) ამ ბმულს უკრავს — დააჭირეთ ველს და დააკოპირეთ</small>';
+    } else {
+      html += '<br><small>Settings ⚙-დან შეგიძლიათ URL-ის შეცვლა</small>';
+    }
+    showCenter(html);
   }
+}
+
+/* ── clipboard ───────────────────────────────────────────────────────── */
+function copyText(t) {
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(t).then(function () { showOsd('დაკოპირდა ✓'); })
+      .catch(function () { fallbackCopy(t); });
+  } else fallbackCopy(t);
+}
+function fallbackCopy(t) {
+  var ta = document.createElement('textarea');
+  ta.value = t;
+  ta.style.position = 'fixed'; ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  var ok = false;
+  try { ok = document.execCommand('copy'); } catch (e) {}
+  document.body.removeChild(ta);
+  showOsd(ok ? 'დაკოპირდა ✓' : 'დააკოპირეთ ხელით: ' + t.slice(0, 70));
 }
 
 function showCenter(html) {
@@ -302,7 +397,7 @@ function renderList() {
     row.innerHTML =
       '<div class="num">' + (i + 1) + '</div>' +
       '<div class="cinfo"><div class="nm">' + escapeHtml(ch.name) + '</div>' +
-      '<div class="q">' + (ch.urls.length > 1 ? ch.urls.length + ' წყარო' : 'HLS') + '</div></div>' +
+      '<div class="q">' + (ch.vlcUrl ? 'HLS · VLC' : (ch.urls.length > 1 ? ch.urls.length + ' წყარო' : 'HLS')) + '</div></div>' +
       '<span class="dot" data-dot="' + i + '"></span>' +
       '<button class="star' + (store.favorites.indexOf(i) !== -1 ? ' on' : '') +
       '" data-star="' + i + '" aria-label="რჩეული">' +
@@ -479,9 +574,13 @@ function renderModalList(editIdx) {
     row.className = 'mrow';
     row.innerHTML =
       '<span class="mnum">' + (i + 1) + '</span>' +
-      '<input type="text" value="' + escapeHtml(c.name) + '" data-nm="' + i + '" placeholder="არხის სახელი">' +
-      '<input type="text" value="' + escapeHtml(c.urls.join(' | ')) + '" data-ur="' + i +
-      '" placeholder="https://…/index.m3u8 (რამდენიმე: | -ით)">' +
+      '<div class="mfields">' +
+        '<input type="text" value="' + escapeHtml(c.name) + '" data-nm="' + i + '" placeholder="არხის სახელი">' +
+        '<input type="text" value="' + escapeHtml(c.urls.join(' | ')) + '" data-ur="' + i +
+        '" placeholder="https://…/index.m3u8 (რამდენიმე: | -ით)">' +
+        '<input type="text" value="' + escapeHtml(c.vlcUrl || '') + '" data-vlc="' + i +
+        '" placeholder="VLC ბმული (არასავალდებულო — mpegts ან CORS-გარეშე სტრიმი)">' +
+      '</div>' +
       '<button class="del" data-del="' + i + '" aria-label="წაშლა">✕</button>';
     box.appendChild(row);
   });
@@ -489,15 +588,19 @@ function renderModalList(editIdx) {
 function collectModal() {
   var names = overlay.querySelectorAll('[data-nm]');
   var urls = overlay.querySelectorAll('[data-ur]');
+  var vlcs = overlay.querySelectorAll('[data-vlc]');
   var out = [];
   for (var i = 0; i < names.length; i++) {
     var nm = names[i].value.trim();
     var u = urls[i].value.trim();
+    var v = vlcs[i] ? vlcs[i].value.trim() : '';
     if (!nm || !u) continue;
     var list = u.split('|').map(function (s) { return s.trim(); }).filter(Boolean);
     if (!list.length) continue;
     var old = store.channels[i] || {};
-    out.push({ name: nm, urls: list, note: old.note });
+    var item = { name: nm, urls: list, note: old.note };
+    if (v || old.vlcUrl) item.vlcUrl = v || old.vlcUrl;
+    out.push(item);
   }
   return out;
 }
@@ -581,6 +684,13 @@ chlist.addEventListener('click', function (e) {
 
 video.addEventListener('volumechange', function () {
   store.volume = video.volume; store.muted = video.muted; saveState();
+});
+
+centerMsg.addEventListener('click', function (e) {
+  if (e.target && e.target.id === 'vlcUrlBox') { e.target.select(); return; }
+  if (e.target && e.target.id === 'vlcCopy' && current >= 0 && store.channels[current].vlcUrl) {
+    copyText(store.channels[current].vlcUrl);
+  }
 });
 
 /* ── boot ────────────────────────────────────────────────────────────── */

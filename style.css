@@ -143,6 +143,9 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-radius:4px;
 .modal input:focus{outline:none;border-color:var(--accent)}
 .mlist{border:1px solid var(--line);border-radius:10px;margin:8px 0;max-height:220px;overflow-y:auto}
 .mrow{display:flex;gap:8px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line);font-size:var(--fs-s)}
+.mrow .mfields{flex:1;display:flex;flex-direction:column;gap:4px;min-width:0}
+.vlcbox{width:100%;margin-top:6px;background:var(--panel2);border:1px solid var(--line);
+  border-radius:8px;color:var(--dim);font-size:11px;padding:6px 10px;font-family:monospace}
 .mrow:last-child{border-bottom:none}
 .mrow .mnum{color:var(--dim);width:26px;flex:0 0 auto}
 .mrow input{flex:1;background:var(--panel2);border:1px solid var(--line);color:var(--text);
