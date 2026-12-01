@@ -424,8 +424,13 @@ function buildRow(i) {
   return row;
 }
 function renderList() {
+  var vis = visibleChannels();
+  if (!vis.length) {
+    chlist.innerHTML = '<div class="empty">★ რჩეული არხები ჯერ არ გაქვთ.<br>დააჭირეთ ვარსკვლავს არხის გვერდით,<br>რომ აქ გამოჩნდეს.</div>';
+    return;
+  }
   var frag = document.createDocumentFragment();
-  visibleChannels().forEach(function (i) { frag.appendChild(buildRow(i)); });
+  vis.forEach(function (i) { frag.appendChild(buildRow(i)); });
   chlist.innerHTML = '';
   chlist.appendChild(frag);
   renderDots();
