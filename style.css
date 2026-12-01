@@ -82,6 +82,8 @@ aside{
   display:flex;flex-direction:column;transition:margin-right .25s,opacity .25s;
 }
 body.collapsed aside{margin-right:-300px;opacity:0;pointer-events:none}
+#expandBtn{display:none}
+body.collapsed #expandBtn{display:inline-flex}
 .aside-head{
   display:flex;align-items:center;justify-content:space-between;
   padding:13px 16px;border-bottom:1px solid var(--line);

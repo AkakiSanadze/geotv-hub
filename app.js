@@ -775,6 +775,7 @@ overlay.addEventListener('click', function (e) {
 
 /* ── UI wiring ───────────────────────────────────────────────────────── */
 $('#collapseBtn').addEventListener('click', toggleSidebar);
+$('#expandBtn').addEventListener('click', toggleSidebar);
 function syncFilterButtons() {
   document.querySelectorAll('.fbtn').forEach(function (x) {
     x.classList.toggle('on', x.dataset.f === store.filter);
