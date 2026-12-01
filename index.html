@@ -13,11 +13,11 @@
   <div class="logo">GeoTV <b>Hub</b></div>
   <div class="sub">ქართული არხები • უფასო • რეკლამების გარეშე</div>
   <div class="spacer"></div>
-  <button class="btn icon" id="expandBtn" title="არხების პანელი (S)">☰</button>
-  <button class="btn icon" id="reloadBtn" title="ხელახლა დაკავშირება">⟳</button>
-  <button class="btn icon" id="fsBtn" title="სრული ეკრანი (F)">⛶</button>
-  <button class="btn icon" id="muteBtn" title="ხმა (M)">🔊</button>
-  <button class="btn icon" id="pipBtn" title="Picture-in-Picture (I)">⧉</button>
+  <button class="btn icon" id="expandBtn" title="არხების პანელი (S)" aria-label="არხების პანელი">☰</button>
+  <button class="btn icon" id="reloadBtn" title="ხელახლა დაკავშირება" aria-label="ხელახლა დაკავშირება">⟳</button>
+  <button class="btn icon" id="fsBtn" title="სრული ეკრანი (F)" aria-label="სრული ეკრანი">⛶</button>
+  <button class="btn icon" id="muteBtn" title="ხმა (M)" aria-label="ხმა" aria-pressed="false">🔊</button>
+  <button class="btn icon" id="pipBtn" title="Picture-in-Picture (I)" aria-label="Picture-in-Picture">⧉</button>
   <button class="btn" id="settingsBtn" title="არხების მართვა">⚙ პარამეტრები</button>
   <button class="btn" id="airplayBtn" title="AirPlay (Safari)">AirPlay</button>
 </header>
@@ -41,7 +41,7 @@
   <aside>
     <div class="aside-head">
       <span>არხები</span>
-      <button class="btn icon" id="collapseBtn" title="Theater Mode (S)">◀</button>
+      <button class="btn icon" id="collapseBtn" title="Theater Mode (S)" aria-label="არხების პანელის ჩაკეცვა" aria-expanded="true">◀</button>
     </div>
     <div class="filterbar">
       <button class="fbtn on" data-f="all">ყველა</button>
@@ -61,7 +61,7 @@
 </footer>
 
 <div class="overlay" id="overlay">
-  <div class="modal" role="dialog" aria-label="არხების მართვა">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="არხების მართვა">
     <h2>⚙ არხების მართვა</h2>
     <div class="row">
       <button class="btn" id="addRow">+ ახალი არხი</button>

@@ -192,6 +192,7 @@ function destroyHls() {
     try { hls.destroy(); } catch (e) {}
     hls = null;
   }
+  video.onerror = null;
   video.removeAttribute('src');
   try { video.load(); } catch (e) {}
 }
@@ -251,17 +252,24 @@ function probeReachable(url, ms) {
 /* ── silk: guest API resolver (api-new.silkgo.ge) ─────────────────────── */
 var SILK_API = 'https://api-new.silkgo.ge/api/v1';
 var silkTok = null;
+var silkTokPromise = null;
 function getSilkToken() {
   if (silkTok && silkTok.exp > Date.now() + 3600e3) return Promise.resolve(silkTok.t);
-  return fetch(SILK_API + '/auth/token', {
+  if (silkTokPromise) return silkTokPromise;
+  silkTokPromise = fetch(SILK_API + '/auth/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ grant_type: 'client_implicit', client_id: 7 })
   }).then(function (r) { return r.json(); }).then(function (j) {
     if (!j.access_token) throw 0;
     silkTok = { t: j.access_token, exp: Date.now() + (j.expires_in || 86400) * 1000 };
+    silkTokPromise = null;
     return silkTok.t;
+  }).catch(function (err) {
+    silkTokPromise = null;
+    throw err;
   });
+  return silkTokPromise;
 }
 function isSilk(u) { return u.indexOf('silk:') === 0; }
 function resolveSilk(slug) {
@@ -385,7 +393,7 @@ function tryFallback(idx, token, why) {
       (ch.note ? '<br><small>' + escapeHtml(ch.note) + '</small>' : '');
     if (ch.vlcUrl) {
       html += '<br><button class="btn" id="vlcCopy" style="margin-top:8px">📋 VLC-სთვის ბმულის დაკოპირება</button>' +
-        '<input readonly id="vlcUrlBox" class="vlcbox" value="' + escapeHtml(ch.vlcUrl) + '" onclick="this.select()">' +
+        '<input readonly id="vlcUrlBox" class="vlcbox" value="' + escapeHtml(ch.vlcUrl) + '">' +
         '<br><small>VLC (iPhone / Android / PC) ამ ბმულს უკრავს — დააჭირეთ ველს და დააკოპირეთ</small>';
     } else {
       html += '<br><small>Settings ⚙-დან შეგიძლიათ URL-ის შეცვლა</small>';
@@ -425,6 +433,8 @@ function updateStatusUI(state) {
     } else if (state === 'off') {
       store.channels[current]._status = 'off';
       badgeDead.style.display = 'block';
+    } else {
+      delete store.channels[current]._status;
     }
   }
   if (statusName && current >= 0) {
@@ -548,6 +558,7 @@ function probeChannel(i) {
     var p = fetch(first, { method: 'GET', signal: ctl ? ctl.signal : undefined, cache: 'no-store' });
     p.then(function (r) {
       clearTimeout(t);
+      if (!r.ok) { finish('off'); return; }
       r.text().then(function (txt) {
         finish(/^#EXTM3U/.test(txt) ? 'on' : 'off');
       }).catch(function () { finish('off'); });
@@ -556,7 +567,7 @@ function probeChannel(i) {
 }
 function probeAll() {
   store.channels.forEach(function (c, i) {
-    if (i === current && c._status === 'on') return; // playing channel doesn't need a probe request
+    if (i === current) return; // active channel status is managed by the player
     probeChannel(i);
   });
 }
@@ -593,7 +604,7 @@ document.addEventListener('keydown', function (e) {
   if (k >= '0' && k <= '9') {
     e.preventDefault();
     digitBuf += k;
-    showOsd('არხ: ' + digitBuf + '_');
+    showOsd('არხი: ' + digitBuf + '_');
     if (digitTimer) clearTimeout(digitTimer);
     // instant jump for single digits 1-9; two-digit channels (10+) wait 700ms
     if (digitBuf.length === 1 && store.channels.length <= 9) commitDigits();
@@ -609,24 +620,39 @@ document.addEventListener('keydown', function (e) {
     case 'i': case 'I': togglePiP(); break;
     case 's': case 'S': e.preventDefault(); toggleSidebar(); break;
     case 'Escape':
-      if (document.fullscreenElement) document.exitFullscreen();
+      if (document.fullscreenElement) document.exitFullscreen().catch(function () {});
       break;
   }
 });
 
 /* ── fullscreen / mute / pip ─────────────────────────────────────────── */
+function syncMuteBtn() {
+  var btn = $('#muteBtn');
+  if (!btn) return;
+  var isMuted = video.muted || video.volume === 0;
+  btn.textContent = isMuted ? '🔇' : '🔊';
+  btn.setAttribute('aria-pressed', isMuted ? 'true' : 'false');
+}
+function syncCollapseBtn() {
+  var btn = $('#collapseBtn');
+  if (!btn) return;
+  btn.textContent = store.collapsed ? '▶' : '◀';
+  btn.setAttribute('aria-expanded', store.collapsed ? 'false' : 'true');
+}
 function toggleFullscreen() {
-  if (document.fullscreenElement) document.exitFullscreen();
-  else (screenBox.requestFullscreen ? screenBox.requestFullscreen() : video.webkitEnterFullscreen && video.webkitEnterFullscreen());
+  if (document.fullscreenElement) document.exitFullscreen().catch(function () {});
+  else if (screenBox.requestFullscreen) screenBox.requestFullscreen().catch(function () {});
+  else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
 }
 function toggleMute() {
   video.muted = !video.muted;
   store.muted = video.muted;
+  syncMuteBtn();
   saveState();
   showOsd(video.muted ? '🔇 ხმა გათიშულია' : '🔊 ხმა ჩართულია');
 }
 function togglePiP() {
-  if (document.pictureInPictureElement) document.exitPictureInPicture();
+  if (document.pictureInPictureElement) document.exitPictureInPicture().catch(function () {});
   else if (video.requestPictureInPicture) video.requestPictureInPicture().catch(function () {
     showOsd('PiP მიუწვდომელია');
   });
@@ -635,18 +661,21 @@ function togglePiP() {
 function toggleSidebar() {
   store.collapsed = !store.collapsed;
   document.body.classList.toggle('collapsed', store.collapsed);
+  syncCollapseBtn();
   saveState();
 }
 
 /* ── AirPlay ─────────────────────────────────────────────────────────── */
 var airplayBtn = $('#airplayBtn');
 var tip = $('#tip');
+var tipTimer = null;
 function showTip(text, x, y) {
   tip.textContent = text;
   tip.style.left = Math.max(8, Math.min(x - 130, window.innerWidth - 270)) + 'px';
   tip.style.top = (y + 40) + 'px';
   tip.classList.add('show');
-  setTimeout(function () { tip.classList.remove('show'); }, 2600);
+  if (tipTimer) clearTimeout(tipTimer);
+  tipTimer = setTimeout(function () { tip.classList.remove('show'); }, 2600);
 }
 if (airplayBtn) {
   airplayBtn.addEventListener('click', function (e) {
@@ -667,6 +696,7 @@ var overlay = $('#overlay');
 function openModal(editIdx) {
   overlay.classList.add('open');
   renderModalList(editIdx === undefined ? -1 : editIdx);
+  if (editIdx === undefined || editIdx < 0) $('#addRow').focus();
 }
 function closeModal() { overlay.classList.remove('open'); }
 function modalRow(c, i) {
@@ -718,14 +748,22 @@ function collectModal() {
     var old = oldByName[nm] || {};
     var item = { name: nm, urls: list };
     if (old.note) item.note = old.note;
-    if (v || old.vlcUrl) item.vlcUrl = v || old.vlcUrl;
+    if (v) item.vlcUrl = v;
     out.push(item);
   }
   return out;
 }
 $('#settingsBtn').addEventListener('click', function () { openModal(); });
 $('#closeModal').addEventListener('click', closeModal);
-overlay.addEventListener('click', function (e) { if (e.target === overlay) closeModal(); });
+overlay.addEventListener('click', function (e) {
+  if (e.target === overlay) { closeModal(); return; }
+  var t = e.target;
+  if (t.dataset && t.dataset.del !== undefined) {
+    var row = t.closest('.mrow');
+    if (row) row.remove();
+    renumberModal();
+  }
+});
 $('#addRow').addEventListener('click', function () {
   var box = $('#mList');
   var row = modalRow({ name: 'ახალი არხი', urls: [''] }, box.children.length);
@@ -744,7 +782,7 @@ $('#saveModal').addEventListener('click', function () {
     store.favorites = [];
     data.forEach(function (c, i) { if (favNames.indexOf(c.name) !== -1) store.favorites.push(i); });
     var ni = data.findIndex(function (c) { return c.name === curName; });
-    current = ni === -1 ? Math.min(current, data.length - 1) : ni;
+    current = ni === -1 ? Math.max(0, Math.min(current, data.length - 1)) : ni;
     saveState();
     renderList();
     probeAll();
@@ -763,14 +801,6 @@ $('#resetModal').addEventListener('click', function () {
   probeAll();
   play(0, 'reset');
   closeModal();
-});
-overlay.addEventListener('click', function (e) {
-  var t = e.target;
-  if (t.dataset && t.dataset.del !== undefined) {
-    var row = t.closest('.mrow');
-    if (row) row.remove();
-    renumberModal();
-  }
 });
 
 /* ── UI wiring ───────────────────────────────────────────────────────── */
@@ -813,7 +843,7 @@ chlist.addEventListener('keydown', function (e) {
 });
 
 video.addEventListener('volumechange', function () {
-  store.volume = video.volume; store.muted = video.muted; saveState();
+  store.volume = video.volume; store.muted = video.muted; syncMuteBtn(); saveState();
 });
 
 centerMsg.addEventListener('click', function (e) {
@@ -826,9 +856,11 @@ centerMsg.addEventListener('click', function (e) {
 /* ── boot ────────────────────────────────────────────────────────────── */
 function boot() {
   document.body.classList.toggle('collapsed', !!store.collapsed);
+  syncCollapseBtn();
   syncFilterButtons();
   video.volume = typeof store.volume === 'number' ? store.volume : 1;
   video.muted = !!store.muted;
+  syncMuteBtn();
   renderList();
   var start = Math.min(Math.max(store.lastChannel || 0, 0), store.channels.length - 1);
   play(start, 'boot');
