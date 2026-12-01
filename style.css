@@ -93,6 +93,13 @@ body.collapsed #expandBtn{display:inline-flex}
 .fbtn{flex:1;background:none;border:1px solid var(--line);color:var(--dim);border-radius:8px;
   padding:5px 0;font-size:var(--fs-s);cursor:pointer}
 .fbtn.on{border-color:var(--accent);color:var(--accent);background:var(--accent-dim)}
+.searchbar{padding:6px 12px 2px}
+.searchbar input{
+  width:100%;background:var(--panel2);border:1px solid var(--line);color:var(--text);
+  border-radius:8px;padding:6px 10px;font-size:var(--fs-s);font-family:inherit;
+}
+.searchbar input:focus{outline:none;border-color:var(--accent)}
+.searchbar input::placeholder{color:var(--dim)}
 .chlist{overflow-y:auto;flex:1;padding:8px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 .empty{padding:26px 16px;color:var(--dim);font-size:12px;text-align:center;line-height:1.7}
 .ch{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:10px;

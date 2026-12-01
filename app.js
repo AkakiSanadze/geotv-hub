@@ -4,8 +4,8 @@
 /* ── default channels ─────────────────────────────────────────────────── */
 /* silk: slug on api-new.silkgo.ge (guest token → HLS with CORS, works on file:// and https) */
 var DEFAULT_CHANNELS = [
-  { name: 'პირველი არხი (1TV)', urls: ['https://tv.cdn.xsg.ge/gpb-1tv/index.m3u8'] },
-  { name: 'იმედი (Imedi TV)',   urls: ['https://tv.cdn.xsg.ge/imedihd/index.m3u8'] },
+  { name: 'პირველი არხი (1TV)', urls: ['https://tv.cdn.xsg.ge/gpb-1tv/index.m3u8', 'silk:gpb'] },
+  { name: 'იმედი (Imedi TV)',   urls: ['https://tv.cdn.xsg.ge/imedihd/index.m3u8', 'silk:imedihd'] },
   { name: 'რუსთავი 2 (Rustavi 2)', urls: [
       'silk:rustavi2hqnew',
       'http://nue01-edge01.itdc.ge/rustavi2hqnew/index.m3u8',
@@ -14,20 +14,23 @@ var DEFAULT_CHANNELS = [
      note: 'Silk-ის ღია სტრიმი; თუ არ გაიხსნა — VLC-ში მუშაობს' },
   { name: 'ფორმულა (Formula)', urls: [
       'https://c4635.cdn.xsg.ge/c4635/TVFormula/index.m3u8',
-      'https://tv.cdn.xsg.ge/c4635/TVFormula/playlist.m3u8'
+      'https://tv.cdn.xsg.ge/c4635/TVFormula/playlist.m3u8',
+      'silk:formula'
   ] },
   { name: 'მეორე არხი (2TV)', urls: ['https://tv.cdn.xsg.ge/gpb-2tv/index.m3u8'] },
   { name: 'Palitra News', urls: [
       'https://live.palitranews.ge/hls/palitratv/index.m3u8',
-      'https://livestream.palitra.ge/hls/palitratv/index.m3u8'
+      'https://livestream.palitra.ge/hls/palitratv/index.m3u8',
+      'silk:palitra'
   ] },
   { name: 'GDS TV', urls: ['silk:gdstv', 'http://85.117.61.84/gds/index.m3u8'] },
   { name: 'Setanta Sports+ Georgia', urls: ['http://85.117.61.84/setanta2/index.m3u8'] },
   { name: 'Setanta Sports 3', urls: ['http://85.117.61.84/setanta3/index.m3u8'] },
-  { name: 'Ertsoni (Ertsulovneba)', urls: ['https://stream.sstv.ge/live/sstv/playlist.m3u8'] },
+  { name: 'Ertsoni (Ertsulovneba)', urls: ['https://stream.sstv.ge/live/sstv/playlist.m3u8', 'silk:ertsulovneba'] },
   { name: 'BMG TV', urls: [
       'https://tv.nucast.tv/lb/ge/bmg/index.m3u8',
-      'https://edge02.tbs.nucast.tv/ge/bmg/index.m3u8'
+      'https://edge02.tbs.nucast.tv/ge/bmg/index.m3u8',
+      'silk:bmg'
   ] },
   { name: 'მთავარი არხი (Mtavari)', urls: [
       'https://bozztv.com/36bay2/mtavariarxi/playlist.m3u8'
@@ -51,7 +54,32 @@ var DEFAULT_CHANNELS = [
   { name: 'მარაო', urls: ['silk:marao'] },
   { name: 'TV 24', urls: ['silk:tv24'] },
   { name: 'ილონი TV', urls: ['silk:ilontv'] },
-  { name: 'TV5 (მეხუთე არხი)', urls: ['silk:tv5geo'] }
+  { name: 'TV5 (მეხუთე არხი)', urls: ['silk:tv5geo'] },
+  { name: 'სილქ უნივერსალი', urls: ['silk:silk_sport4'] },
+  { name: 'ჯორჯიან თაიმსი', urls: ['silk:gttv'] },
+  { name: 'ობიექტივი', urls: ['silk:obiektivi'] },
+  { name: 'სტერეო +', urls: ['silk:stereoplus'] },
+  { name: 'სტარვიზია', urls: ['silk:starvision'] },
+  { name: 'ქართული TV', urls: ['silk:qartuli'] },
+  { name: 'ქართული არხი', urls: ['silk:kartuliarkhi'] },
+  { name: 'ჩვენი არხი', urls: ['silk:chveniarkhi'] },
+  { name: 'სამეფო არხი', urls: ['silk:drotv'] },
+  { name: 'TV მონიტორინგი', urls: ['silk:tvmonitoring'] },
+  { name: 'არტარეა', urls: ['silk:artarea'] },
+  { name: 'Music Box', urls: ['silk:musicbox'] },
+  { name: 'დარდიმანდი', urls: ['silk:musictv'] },
+  { name: 'აფხაზეთის ხმა', urls: ['silk:abkhaz'] },
+  { name: 'ბასტი ბუბუ', urls: ['silk:bbb'] },
+  { name: 'ენკიბენკი', urls: ['silk:enkibenki'] },
+  { name: 'პულსი TV', urls: ['silk:puls'] },
+  { name: 'ჭადრაკი TV', urls: ['silk:chadrakitv'] },
+  { name: 'აგრო TV', urls: ['silk:agrotv'] },
+  { name: 'ბათუმი TV', urls: ['silk:batumitv'] },
+  { name: 'რიონი', urls: ['silk:rioni'] },
+  { name: 'თრიალეთი', urls: ['silk:trialeti'] },
+  { name: 'TV 4', urls: ['silk:qvemoqartli'] },
+  { name: 'Mega TV', urls: ['silk:megatv'] },
+  { name: 'ოდიში TV', urls: ['silk:odishi'] }
 ];
 
 var LS_KEY = 'geotv_hub_v1';
@@ -73,21 +101,27 @@ function loadState() {
     favorites: [],
     collapsed: false,
     filter: 'all',
-    version: 3
+    version: 4
   };
   return fresh;
 }
-/* v3 migration: keep user's channels/edits, inject silk sources + new default channels */
+/* v3/v4 migration: keep user's channels/edits, inject silk sources + new default channels */
 function migrate(s) {
-  if (s.version === 3) return s;
+  if (s.version === 4) return s;
+  var prevVer = s.version || 0;
   var have = {};
   s.channels.forEach(function (c) { have[c.name] = true; });
-  // attach silk sources to matching default channels (front of list)
+  // attach missing silk sources to matching default channels
   DEFAULT_CHANNELS.forEach(function (d) {
     var silk = d.urls.filter(isSilk);
     if (!silk.length) return;
+    var silkFirst = isSilk(d.urls[0]);
     s.channels.forEach(function (c) {
-      if (c.name === d.name && !c.urls.some(isSilk)) c.urls = silk.concat(c.urls || []);
+      if (c.name !== d.name) return;
+      var missing = silk.filter(function (u) { return (c.urls || []).indexOf(u) === -1; });
+      if (!missing.length) return;
+      if (prevVer < 3 && silkFirst) c.urls = missing.concat(c.urls || []);
+      else c.urls = (c.urls || []).concat(missing);
     });
   });
   // append genuinely new default channels
@@ -103,7 +137,7 @@ function migrate(s) {
       }
     }
   });
-  s.version = 3;
+  s.version = 4;
   return s;
 }
 function deepCopy(a) { return JSON.parse(JSON.stringify(a)); }
@@ -125,7 +159,7 @@ function plainStore() {
     favorites: store.favorites,
     collapsed: store.collapsed,
     filter: store.filter,
-    version: 3
+    version: 4
   };
 }
 
@@ -139,6 +173,8 @@ var centerMsg = $('#centerMsg');
 var badgeDead = $('#badgeDead');
 var statusName = $('#statusName');
 var statusSt = $('#statusSt');
+var chSearch = $('#chSearch');
+var searchQuery = '';
 
 var hls = null;            // current hls.js instance
 var current = -1;          // index into store.channels
@@ -458,11 +494,16 @@ function showOsd(text) {
 
 /* ── channel list rendering ──────────────────────────────────────────── */
 function visibleChannels() {
+  var idxs = store.channels.map(function (c, i) { return i; });
   if (store.filter === 'fav') {
-    return store.channels.map(function (c, i) { return i; })
-      .filter(function (i) { return store.favorites.indexOf(i) !== -1; });
+    idxs = idxs.filter(function (i) { return store.favorites.indexOf(i) !== -1; });
   }
-  return store.channels.map(function (c, i) { return i; });
+  if (searchQuery) {
+    idxs = idxs.filter(function (i) {
+      return store.channels[i].name.toLowerCase().indexOf(searchQuery) !== -1;
+    });
+  }
+  return idxs;
 }
 function buildRow(i) {
   var ch = store.channels[i];
@@ -486,7 +527,11 @@ function buildRow(i) {
 function renderList() {
   var vis = visibleChannels();
   if (!vis.length) {
-    chlist.innerHTML = '<div class="empty">★ რჩეული არხები ჯერ არ გაქვთ.<br>დააჭირეთ ვარსკვლავს არხის გვერდით,<br>რომ აქ გამოჩნდეს.</div>';
+    if (searchQuery) {
+      chlist.innerHTML = '<div class="empty">„' + escapeHtml(chSearch ? chSearch.value.trim() : searchQuery) + '“ — არხი ვერ მოიძებნა.</div>';
+    } else {
+      chlist.innerHTML = '<div class="empty">★ რჩეული არხები ჯერ არ გაქვთ.<br>დააჭირეთ ვარსკვლავს არხის გვერდით,<br>რომ აქ გამოჩნდეს.</div>';
+    }
     return;
   }
   var frag = document.createDocumentFragment();
@@ -530,9 +575,9 @@ function escapeHtml(s) {
 }
 
 /* ── stream probing (status dots) ────────────────────────────────────── */
-function probeChannel(i) {
+function probeChannel(i, onDone) {
   var ch = store.channels[i];
-  if (!ch || !ch.urls.length) return;
+  if (!ch || !ch.urls.length) { if (onDone) onDone(); return; }
   probeTimers[i] = true;
   renderDots();
   var done = false;
@@ -542,6 +587,7 @@ function probeChannel(i) {
     ch._status = state;
     delete probeTimers[i];
     renderDots();
+    if (onDone) onDone();
   }
   var first = ch.urls[0];
   if (isSilk(first)) {
@@ -565,11 +611,28 @@ function probeChannel(i) {
     }).catch(function () { clearTimeout(t); finish('off'); });
   } catch (e) { clearTimeout(t); finish('off'); }
 }
+var probeRunToken = 0;
 function probeAll() {
+  var runToken = ++probeRunToken;
+  var queue = [];
   store.channels.forEach(function (c, i) {
     if (i === current) return; // active channel status is managed by the player
-    probeChannel(i);
+    queue.push(i);
   });
+  var pos = 0;
+  var active = 0;
+  var limit = 6;
+  function pump() {
+    if (runToken !== probeRunToken) return;
+    while (active < limit && pos < queue.length) {
+      active++;
+      probeChannel(queue[pos++], function () {
+        active--;
+        pump();
+      });
+    }
+  }
+  pump();
 }
 
 /* ── favorites ───────────────────────────────────────────────────────── */
@@ -820,6 +883,12 @@ function setFilter(f) {
 document.querySelectorAll('.fbtn').forEach(function (b) {
   b.addEventListener('click', function () { setFilter(b.dataset.f); });
 });
+if (chSearch) {
+  chSearch.addEventListener('input', function () {
+    searchQuery = chSearch.value.trim().toLowerCase();
+    renderList();
+  });
+}
 $('#fsBtn').addEventListener('click', toggleFullscreen);
 $('#muteBtn').addEventListener('click', toggleMute);
 $('#pipBtn').addEventListener('click', togglePiP);
