@@ -77,7 +77,7 @@ var DEFAULT_CHANNELS = [
 
 /* v6 rubric: category tabs (kept as a map so DEFAULT_CHANNELS stays readable;
    user-added channels without a cat show only under ყველა/რჩეული) */
-var CATS = ['მთავარი', 'ახალი ამბები', 'სპორტი', 'მუსიკა', 'ბავშვები', 'გასართობი'];
+var CATS = ['მთავარი', 'ახალი ამბები', 'სპორტი', 'მუსიკა', 'ბავშვები', 'გასართობი', 'თემატური'];
 var CAT_MAP = {
   'პირველი არხი (1TV)': 'მთავარი', 'იმედი (Imedi TV)': 'მთავარი', 'რუსთავი 2 (Rustavi 2)': 'მთავარი',
   'მეორე არხი (2TV)': 'მთავარი', 'TV პირველი (TV Pirveli)': 'მთავარი', 'აჭარის ტელევიზია': 'მთავარი',
@@ -88,14 +88,14 @@ var CAT_MAP = {
   'TV 24': 'ახალი ამბები', 'ობიექტივი': 'ახალი ამბები', 'TV მონიტორინგი': 'ახალი ამბები',
   'არტარეა': 'ახალი ამბები', 'კავკასია (Kavkasia)': 'ახალი ამბები', 'ჯორჯიან თაიმსი': 'ახალი ამბები',
   'სილქ უნივერსალი': 'სპორტი', 'TV 25': 'სპორტი', 'O2 TV': 'სპორტი', 'ჭადრაკი TV': 'სპორტი',
-  'Ertsoni (Ertsulovneba)': 'მუსიკა', 'BMG TV': 'მუსიკა', 'Music Box': 'მუსიკა', 'დარდიმანდი': 'მუსიკა', 'სტერეო +': 'მუსიკა',
+  'Ertsoni (Ertsulovneba)': 'თემატური', 'BMG TV': 'ახალი ამბები', 'Music Box': 'მუსიკა', 'დარდიმანდი': 'მუსიკა', 'სტერეო +': 'მუსიკა',
   'ბასტი ბუბუ': 'ბავშვები', 'ენკიბენკი': 'ბავშვები',
-  'GDS TV': 'გასართობი', 'POSTV': 'გასართობი', 'გირჩი TV': 'გასართობი', 'კომედი არხი': 'გასართობი',
-  'მარაო': 'გასართობი', 'ილონი TV': 'გასართობი', 'სტარვიზია': 'გასართობი', 'პულსი TV': 'გასართობი', 'აგრო TV': 'გასართობი'
+  'GDS TV': 'გასართობი', 'POSTV': 'გასართობი', 'გირჩი TV': 'ახალი ამბები', 'კომედი არხი': 'გასართობი',
+  'მარაო': 'გასართობი', 'ილონი TV': 'გასართობი', 'სტარვიზია': 'გასართობი', 'პულსი TV': 'თემატური', 'აგრო TV': 'თემატური'
 };
 var CAT_LABELS = {
   'მთავარი': '🏠 მთავარი', 'ახალი ამბები': '📰 ახალი ამბები', 'სპორტი': '⚽ სპორტი',
-  'მუსიკა': '🎵 მუსიკა', 'ბავშვები': '🧸 ბავშვები', 'გასართობი': '🎬 გასართობი'
+  'მუსიკა': '🎵 მუსიკა', 'ბავშვები': '🧸 ბავშვები', 'გასართობი': '🎬 გასართობი', 'თემატური': '🧩 თემატური'
 };
 DEFAULT_CHANNELS.forEach(function (c) { c.cat = CAT_MAP[c.name] || 'გასართობი'; });
 (function buildCatButtons() {
@@ -130,13 +130,13 @@ function loadState() {
     favorites: [],
     collapsed: false,
     filter: 'all',
-    version: 6
+    version: 7
   };
   return fresh;
 }
 /* v3/v4/v5 migration: keep user's channels/edits, inject silk sources + new default channels */
 function migrate(s) {
-  if (s.version >= 6) return s;
+  if (s.version >= 7) return s;
   var prevVer = s.version || 0;
   var have = {};
   s.channels.forEach(function (c) { have[c.name] = true; });
@@ -179,10 +179,11 @@ function migrate(s) {
     var ni = s.channels.findIndex(function (c) { return c.name === lastName; });
     s.lastChannel = ni === -1 ? 0 : ni;
   }
-  /* v6: rubric — assign categories to user channels by name match */
-  s.channels.forEach(function (c) { if (!c.cat && CAT_MAP[c.name]) c.cat = CAT_MAP[c.name]; });
+  /* v6→v7: rubric cats are re-derived from CAT_MAP every migration (categories are
+     app-owned, user edits don't touch them) */
+  s.channels.forEach(function (c) { if (CAT_MAP[c.name]) c.cat = CAT_MAP[c.name]; });
   if (s.filter !== 'all' && s.filter !== 'fav' && CATS.indexOf(s.filter) === -1) s.filter = 'all';
-  s.version = 6;
+  s.version = 7;
   return s;
 }
 function deepCopy(a) { return JSON.parse(JSON.stringify(a)); }
@@ -205,7 +206,7 @@ function plainStore() {
     favorites: store.favorites,
     collapsed: store.collapsed,
     filter: store.filter,
-    version: 6
+    version: 7
   };
 }
 
