@@ -60,6 +60,7 @@ main{flex:1;display:flex;min-height:0}
 }
 .statusbar b{color:var(--accent)}
 .statusbar .st{color:var(--dim)}
+.statusbar .st.live{color:var(--live);font-weight:800;letter-spacing:.5px}
 .badge-dead{
   position:absolute;top:12px;left:12px;background:rgba(224,92,92,.9);color:#fff;
   font-size:11px;font-weight:700;padding:3px 10px;border-radius:4px;letter-spacing:1px;
@@ -209,6 +210,10 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-radius:4px;
   .filterbar{padding:10px 12px 2px}
   .fbtn{padding:8px 0;font-size:13px}
   footer{display:none} /* kbd hints are desktop-only */
+  /* native player controls sit at the video's bottom edge — move our status chip
+     to the top so "connecting…" never covers the timeline/mute row */
+  .statusbar{top:12px;bottom:auto}
+  .badge-dead{top:58px}
 }
 @media (prefers-reduced-motion:reduce){
   *{transition:none!important;animation:none!important}

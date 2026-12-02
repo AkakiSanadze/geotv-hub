@@ -476,8 +476,9 @@ function updateStatusUI(state) {
   if (statusName && current >= 0) {
     statusName.textContent = (current + 1) + ' · ' + store.channels[current].name;
     var u = store.channels[current].urls[urlIndex] || '';
-    statusSt.textContent = state === 'on' ? '● Live' :
+    statusSt.textContent = state === 'on' ? '● LIVE' :
       state === 'off' ? '● offline' : '● connecting…';
+    statusSt.classList.toggle('live', state === 'on');
     statusSt.title = u;
   }
   renderDots();
@@ -485,11 +486,11 @@ function updateStatusUI(state) {
 
 /* ── OSD ─────────────────────────────────────────────────────────────── */
 var osdTimer = null;
-function showOsd(text) {
+function showOsd(text, ms) {
   osd.textContent = text;
   osd.classList.add('show');
   if (osdTimer) clearTimeout(osdTimer);
-  osdTimer = setTimeout(function () { osd.classList.remove('show'); }, 2200);
+  osdTimer = setTimeout(function () { osd.classList.remove('show'); }, ms || 2200);
 }
 
 /* ── channel list rendering ──────────────────────────────────────────── */
@@ -995,6 +996,15 @@ function boot() {
   play(start, 'boot');
   probeAll();
   window.setInterval(probeAll, 120000); // re-probe every 2 min
+  /* one-time icon legend — header glyphs are not self-explanatory on touch */
+  try {
+    if (!localStorage.getItem('gtv_intro_v1')) {
+      localStorage.setItem('gtv_intro_v1', '1');
+      setTimeout(function () {
+        showOsd('☰/◀ არხების პანელი · ⛶ სრული ეკრანი · 🔊 ხმა · 📡 AirPlay', 4200);
+      }, 1600);
+    }
+  } catch (e) {}
 }
 window.__geotv_ready = false;
 try { boot(); window.__geotv_ready = true; } catch (e) {
