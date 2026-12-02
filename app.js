@@ -75,6 +75,42 @@ var DEFAULT_CHANNELS = [
   { name: 'ოდიში TV', urls: ['silk:odishi'] }
 ];
 
+/* v6 rubric: category tabs (kept as a map so DEFAULT_CHANNELS stays readable;
+   user-added channels without a cat show only under ყველა/რჩეული) */
+var CATS = ['მთავარი', 'ახალი ამბები', 'სპორტი', 'მუსიკა', 'ბავშვები', 'გასართობი'];
+var CAT_MAP = {
+  'პირველი არხი (1TV)': 'მთავარი', 'იმედი (Imedi TV)': 'მთავარი', 'რუსთავი 2 (Rustavi 2)': 'მთავარი',
+  'მეორე არხი (2TV)': 'მთავარი', 'TV პირველი (TV Pirveli)': 'მთავარი', 'აჭარის ტელევიზია': 'მთავარი',
+  'რიონი': 'მთავარი', 'თრიალეთი': 'მთავარი', 'TV 4': 'მთავარი', 'ოდიში TV': 'მთავარი',
+  'ბათუმი TV': 'მთავარი', 'Mega TV': 'მთავარი', 'ჩვენი არხი': 'მთავარი', 'სამეფო არხი': 'მთავარი',
+  'ქართული TV': 'მთავარი', 'ქართული არხი': 'მთავარი', 'აფხაზეთის ხმა': 'მთავარი', 'TV5 (მეხუთე არხი)': 'მთავარი',
+  'ფორმულა (Formula)': 'ახალი ამბები', 'Palitra News': 'ახალი ამბები', 'Euronews Georgia': 'ახალი ამბები',
+  'TV 24': 'ახალი ამბები', 'ობიექტივი': 'ახალი ამბები', 'TV მონიტორინგი': 'ახალი ამბები',
+  'არტარეა': 'ახალი ამბები', 'კავკასია (Kavkasia)': 'ახალი ამბები', 'ჯორჯიან თაიმსი': 'ახალი ამბები',
+  'სილქ უნივერსალი': 'სპორტი', 'TV 25': 'სპორტი', 'O2 TV': 'სპორტი', 'ჭადრაკი TV': 'სპორტი',
+  'Ertsoni (Ertsulovneba)': 'მუსიკა', 'BMG TV': 'მუსიკა', 'Music Box': 'მუსიკა', 'დარდიმანდი': 'მუსიკა', 'სტერეო +': 'მუსიკა',
+  'ბასტი ბუბუ': 'ბავშვები', 'ენკიბენკი': 'ბავშვები',
+  'GDS TV': 'გასართობი', 'POSTV': 'გასართობი', 'გირჩი TV': 'გასართობი', 'კომედი არხი': 'გასართობი',
+  'მარაო': 'გასართობი', 'ილონი TV': 'გასართობი', 'სტარვიზია': 'გასართობი', 'პულსი TV': 'გასართობი', 'აგრო TV': 'გასართობი'
+};
+var CAT_LABELS = {
+  'მთავარი': '🏠 მთავარი', 'ახალი ამბები': '📰 ახალი ამბები', 'სპორტი': '⚽ სპორტი',
+  'მუსიკა': '🎵 მუსიკა', 'ბავშვები': '🧸 ბავშვები', 'გასართობი': '🎬 გასართობი'
+};
+DEFAULT_CHANNELS.forEach(function (c) { c.cat = CAT_MAP[c.name] || 'გასართობი'; });
+(function buildCatButtons() {
+  var bar = document.querySelector('.filterbar');
+  if (!bar) return;
+  CATS.forEach(function (cat) {
+    var b = document.createElement('button');
+    b.className = 'fbtn cat';
+    b.dataset.f = cat;
+    b.textContent = CAT_LABELS[cat] || cat;
+    b.setAttribute('aria-label', 'არხები: ' + cat);
+    bar.appendChild(b);
+  });
+})();
+
 var LS_KEY = 'geotv_hub_v1';
 var store = loadState();
 
@@ -94,13 +130,13 @@ function loadState() {
     favorites: [],
     collapsed: false,
     filter: 'all',
-    version: 5
+    version: 6
   };
   return fresh;
 }
 /* v3/v4/v5 migration: keep user's channels/edits, inject silk sources + new default channels */
 function migrate(s) {
-  if (s.version >= 5) return s;
+  if (s.version >= 6) return s;
   var prevVer = s.version || 0;
   var have = {};
   s.channels.forEach(function (c) { have[c.name] = true; });
@@ -130,18 +166,23 @@ function migrate(s) {
       }
     }
   });
-  /* v5: drop permanently dead / browser-unplayable defaults (Mtavari 404, Setanta+/3
-     http-only → mixed-content, Apsua no-CORS); favorites + lastChannel remap by name */
-  var dead = ['მთავარი არხი (Mtavari)', 'Setanta Sports+ Georgia', 'Setanta Sports 3', 'Apsua TV'];
-  var lastIdx = Math.min(Math.max(s.lastChannel || 0, 0), s.channels.length - 1);
-  var lastName = s.channels[lastIdx] ? s.channels[lastIdx].name : '';
-  var favNames = (s.favorites || []).map(function (f) { return s.channels[f] && s.channels[f].name; });
-  s.channels = s.channels.filter(function (c) { return dead.indexOf(c.name) === -1; });
-  s.favorites = [];
-  s.channels.forEach(function (c, i) { if (favNames.indexOf(c.name) !== -1) s.favorites.push(i); });
-  var ni = s.channels.findIndex(function (c) { return c.name === lastName; });
-  s.lastChannel = ni === -1 ? 0 : ni;
-  s.version = 5;
+  if (prevVer < 5) {
+    /* v5: drop permanently dead / browser-unplayable defaults (Mtavari 404, Setanta+/3
+       http-only → mixed-content, Apsua no-CORS); favorites + lastChannel remap by name */
+    var dead = ['მთავარი არხი (Mtavari)', 'Setanta Sports+ Georgia', 'Setanta Sports 3', 'Apsua TV'];
+    var lastIdx = Math.min(Math.max(s.lastChannel || 0, 0), s.channels.length - 1);
+    var lastName = s.channels[lastIdx] ? s.channels[lastIdx].name : '';
+    var favNames = (s.favorites || []).map(function (f) { return s.channels[f] && s.channels[f].name; });
+    s.channels = s.channels.filter(function (c) { return dead.indexOf(c.name) === -1; });
+    s.favorites = [];
+    s.channels.forEach(function (c, i) { if (favNames.indexOf(c.name) !== -1) s.favorites.push(i); });
+    var ni = s.channels.findIndex(function (c) { return c.name === lastName; });
+    s.lastChannel = ni === -1 ? 0 : ni;
+  }
+  /* v6: rubric — assign categories to user channels by name match */
+  s.channels.forEach(function (c) { if (!c.cat && CAT_MAP[c.name]) c.cat = CAT_MAP[c.name]; });
+  if (s.filter !== 'all' && s.filter !== 'fav' && CATS.indexOf(s.filter) === -1) s.filter = 'all';
+  s.version = 6;
   return s;
 }
 function deepCopy(a) { return JSON.parse(JSON.stringify(a)); }
@@ -153,6 +194,7 @@ function plainStore() {
   return {
     channels: store.channels.map(function (c) {
       var o = { name: c.name, urls: c.urls };
+      if (c.cat) o.cat = c.cat;
       if (c.note) o.note = c.note;
       if (c.vlcUrl) o.vlcUrl = c.vlcUrl;
       return o;
@@ -163,7 +205,7 @@ function plainStore() {
     favorites: store.favorites,
     collapsed: store.collapsed,
     filter: store.filter,
-    version: 5
+    version: 6
   };
 }
 
@@ -502,6 +544,8 @@ function visibleChannels() {
   var idxs = store.channels.map(function (c, i) { return i; });
   if (store.filter === 'fav') {
     idxs = idxs.filter(function (i) { return store.favorites.indexOf(i) !== -1; });
+  } else if (CATS.indexOf(store.filter) !== -1) {
+    idxs = idxs.filter(function (i) { return store.channels[i].cat === store.filter; });
   }
   if (searchQuery) {
     idxs = idxs.filter(function (i) {
@@ -875,6 +919,7 @@ function collectModal() {
     if (!list.length) continue;
     var old = oldByName[nm] || {};
     var item = { name: nm, urls: list };
+    if (old.cat) item.cat = old.cat;
     if (old.note) item.note = old.note;
     if (v) item.vlcUrl = v;
     out.push(item);
@@ -938,6 +983,13 @@ function syncFilterButtons() {
   document.querySelectorAll('.fbtn').forEach(function (x) {
     x.classList.toggle('on', x.dataset.f === store.filter);
   });
+  /* keep the active chip visible in the scrollable mobile rubric row */
+  var on = document.querySelector('.fbtn.on');
+  var bar = document.querySelector('.filterbar');
+  if (on && bar) {
+    var r = on.getBoundingClientRect(), br = bar.getBoundingClientRect();
+    if (r.left < br.left || r.right > br.right) on.scrollIntoView({ inline: 'center', block: 'nearest' });
+  }
 }
 function setFilter(f) {
   store.filter = f;
