@@ -743,8 +743,16 @@ function showTip(text, x, y) {
 if (airplayBtn) {
   airplayBtn.addEventListener('click', function (e) {
     if (IS_WEBKIT && video.webkitShowPlaybackTargetPicker) {
+      // This tap is a user gesture — the ONLY context where webkitEnterFullscreen
+      // is allowed. Enter the native fullscreen player FIRST (its AVPlayer keeps
+      // playing through a screen lock), then open the AirPlay picker from inside it.
+      var entered = false;
+      if (IS_NATIVE && video.webkitEnterFullscreen && !video.webkitDisplayingFullscreen) {
+        try { video.webkitEnterFullscreen(); entered = true; } catch (err) {}
+      }
       try { video.webkitShowPlaybackTargetPicker(); }
       catch (err) { showTip('AirPlay: ჯერ დაიწყეთ დაკვრა', e.clientX, e.clientY); }
+      if (entered) showOsd('აირჩიეთ Apple TV პლეერის კონტროლებში — ჩაკეტვისასაც გაგრძელდება');
     } else {
       showTip('AirPlay-სთვის გახსენით Safari-ში ან გამოიყენეთ ეკრანის გაზიარება', e.clientX, e.clientY);
     }
