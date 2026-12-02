@@ -173,16 +173,42 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-radius:4px;
 }
 .tip.show{opacity:1}
 
-/* ── responsive (iPhone) ────────────────── */
+/* ── responsive (iPhone/iPad portrait) — Concept A: player-top ── */
 @media (max-width:760px){
-  main{flex-direction:column-reverse}
-  aside{width:100%;height:34vh;border-left:none;border-top:1px solid var(--line)}
-  body.collapsed aside{margin-right:0;margin-bottom:-34vh}
-  .screen{width:98%}
-  .sub{display:none}
-  footer{display:none}
-  header{flex-wrap:wrap;row-gap:8px}
-  .spacer{display:none}
+  /* video on top at full width, channel list fills ALL remaining space — no dead bands */
+  main{flex-direction:column}
+  .stage{flex:0 0 auto;background:#000}
+  .screen{width:100%;max-height:none;border:none;border-radius:0;box-shadow:none}
+  .screen::after{display:none}
+  body.collapsed .stage{flex:1 1 auto} /* theater mode: video stays, centered in the freed space */
+  aside{
+    width:100%;flex:1 1 0;min-height:0;height:auto;
+    border-left:none;border-top:1px solid var(--line);
+    transition:margin-right .25s,opacity .25s,height .25s;
+  }
+  body.collapsed aside{margin-right:0;margin-bottom:0;flex:0 0 0;height:0;min-height:0;opacity:0;overflow:hidden;border-top-color:transparent}
+
+  /* compact header: settings as icon, tighter gaps */
+  header{gap:5px;padding:8px 10px;padding-top:calc(8px + env(safe-area-inset-top))}
+  .logo{font-size:15px}
+  .btn{padding:9px 9px;font-size:13px}
+  .btn.icon{padding:8px 9px;font-size:15px}
+  #settingsBtn{font-size:0;padding:8px 9px}
+  #settingsBtn::before{content:"⚙";font-size:16px}
+  #airplayBtn{font-size:0;padding:8px 9px}
+  #airplayBtn::before{content:"📡";font-size:15px}
+
+  /* readable secondary text + real touch targets */
+  .q{color:#a9a7b2;font-size:11px}
+  .ch{padding:13px 12px}
+  .star{padding:10px 6px;font-size:19px}
+  .ch-edit{padding:10px 6px;font-size:16px}
+  .searchbar{padding:8px 12px 4px}
+  .searchbar input{font-size:16px} /* ≥16px prevents iOS focus auto-zoom */
+  .chlist{padding-bottom:calc(8px + env(safe-area-inset-bottom))}
+  .filterbar{padding:10px 12px 2px}
+  .fbtn{padding:8px 0;font-size:13px}
+  footer{display:none} /* kbd hints are desktop-only */
 }
 @media (prefers-reduced-motion:reduce){
   *{transition:none!important;animation:none!important}
