@@ -754,6 +754,58 @@ if (airplayBtn) {
   });
 }
 
+/* AirPlay + screen lock: inline <video> pauses when the iPad/iPhone locks
+   (WebKit pauses tab playback on lock), which kills the stream on the Apple TV.
+   The native fullscreen player (AVPlayer) keeps playing through the lock and
+   gives lock-screen controls — so while AirPlay is active we move playback into
+   the native fullscreen player, and return to inline when AirPlay ends. */
+var airplayWasWireless = false;
+var airplayFsAuto = false;      // we auto-entered native fullscreen for AirPlay
+var airplayFsBlocked = false;   // user exited fullscreen — don't force it back this session
+function enterAirplayFullscreen() {
+  if (airplayFsBlocked || airplayFsAuto || !IS_NATIVE) return;
+  if (video.webkitDisplayingFullscreen) { airplayFsAuto = true; return; }
+  try {
+    video.webkitEnterFullscreen();
+    airplayFsAuto = true;
+  } catch (e) {
+    // not gesture-eligible right now — tell the user the manual path
+    showOsd('AirPlay: დააჭირეთ ⛶ სრულ ეკრანს, თორემ ჩაკეტვისას სტრიმი გაწყდება');
+  }
+}
+video.addEventListener('webkitcurrentplaybacktargetiswirelesschanged', function () {
+  var wireless = !!video.webkitCurrentPlaybackTargetIsWireless;
+  if (wireless && !airplayWasWireless) {
+    airplayFsBlocked = false;
+    // small delay so the AirPlay session is established before going fullscreen
+    setTimeout(function () {
+      if (video.webkitCurrentPlaybackTargetIsWireless && !video.paused) enterAirplayFullscreen();
+    }, 400);
+  } else if (!wireless && airplayWasWireless) {
+    airplayFsBlocked = false;
+    if (airplayFsAuto) {
+      airplayFsAuto = false;
+      try { video.webkitExitFullscreen(); } catch (e) {}
+    }
+  }
+  airplayWasWireless = wireless;
+});
+video.addEventListener('webkitendfullscreen', function () {
+  if (airplayFsAuto) { airplayFsAuto = false; airplayFsBlocked = true; }
+});
+
+/* unlock/resume: if playback was running when the page got hidden (lock, tab
+   switch), restart it automatically on return — but never fight a user pause */
+var wasPlayingWhenHidden = false;
+document.addEventListener('visibilitychange', function () {
+  if (document.hidden) {
+    wasPlayingWhenHidden = !video.paused && !video.ended;
+  } else if (wasPlayingWhenHidden && video.paused) {
+    wasPlayingWhenHidden = false;
+    tryPlay();
+  }
+});
+
 /* ── settings modal ──────────────────────────────────────────────────── */
 var overlay = $('#overlay');
 function openModal(editIdx) {
