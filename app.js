@@ -24,25 +24,18 @@ var DEFAULT_CHANNELS = [
       'silk:palitra'
   ] },
   { name: 'GDS TV', urls: ['silk:gdstv', 'http://85.117.61.84/gds/index.m3u8'] },
-  { name: 'Setanta Sports+ Georgia', urls: ['http://85.117.61.84/setanta2/index.m3u8'] },
-  { name: 'Setanta Sports 3', urls: ['http://85.117.61.84/setanta3/index.m3u8'] },
+  /* v5 removed (verified dead 2026-12): მთავარი არხი (bozztv 404), Setanta Sports+/3
+     (http-only → mixed-content on https), Apsua TV (no CORS — unplayable in browser) */
   { name: 'Ertsoni (Ertsulovneba)', urls: ['https://stream.sstv.ge/live/sstv/playlist.m3u8', 'silk:ertsulovneba'] },
   { name: 'BMG TV', urls: [
       'https://tv.nucast.tv/lb/ge/bmg/index.m3u8',
       'https://edge02.tbs.nucast.tv/ge/bmg/index.m3u8',
       'silk:bmg'
   ] },
-  { name: 'მთავარი არხი (Mtavari)', urls: [
-      'https://bozztv.com/36bay2/mtavariarxi/playlist.m3u8'
-  ], note: 'წყარო ამ წუთას მიუწვდომელია' },
   { name: 'TV პირველი (TV Pirveli)', urls: ['silk:pirvelitv'],
      vlcUrl: 'http://nue01-edge01.itdc.ge/pirvelitv/mpegts' },
   { name: 'Euronews Georgia', urls: ['silk:euronewsgeorgia'],
      vlcUrl: 'http://nue01-edge01.itdc.ge/euronewsgeorgia/mpegts' },
-  { name: 'Apsua TV', urls: [
-      'https://gcmx3v3owcj.a.trbcdn.net/livemaster/ba7pu_fgej0zelpw.smil/playlist.m3u8?blstid=null'
-  ], vlcUrl: 'https://gcmx3v3owcj.a.trbcdn.net/livemaster/ba7pu_fgej0zelpw.smil/playlist.m3u8?blstid=null',
-     note: 'CORS არ აქვს — ბრაუზერში იბლოკება, VLC-ში მუშაობს' },
   /* ── Silk-ის ღია არხები ── */
   { name: 'აჭარის ტელევიზია', urls: ['silk:adjara'] },
   { name: 'კავკასია (Kavkasia)', urls: ['silk:caucasia'] },
@@ -101,13 +94,13 @@ function loadState() {
     favorites: [],
     collapsed: false,
     filter: 'all',
-    version: 4
+    version: 5
   };
   return fresh;
 }
-/* v3/v4 migration: keep user's channels/edits, inject silk sources + new default channels */
+/* v3/v4/v5 migration: keep user's channels/edits, inject silk sources + new default channels */
 function migrate(s) {
-  if (s.version === 4) return s;
+  if (s.version >= 5) return s;
   var prevVer = s.version || 0;
   var have = {};
   s.channels.forEach(function (c) { have[c.name] = true; });
@@ -137,7 +130,18 @@ function migrate(s) {
       }
     }
   });
-  s.version = 4;
+  /* v5: drop permanently dead / browser-unplayable defaults (Mtavari 404, Setanta+/3
+     http-only → mixed-content, Apsua no-CORS); favorites + lastChannel remap by name */
+  var dead = ['მთავარი არხი (Mtavari)', 'Setanta Sports+ Georgia', 'Setanta Sports 3', 'Apsua TV'];
+  var lastIdx = Math.min(Math.max(s.lastChannel || 0, 0), s.channels.length - 1);
+  var lastName = s.channels[lastIdx] ? s.channels[lastIdx].name : '';
+  var favNames = (s.favorites || []).map(function (f) { return s.channels[f] && s.channels[f].name; });
+  s.channels = s.channels.filter(function (c) { return dead.indexOf(c.name) === -1; });
+  s.favorites = [];
+  s.channels.forEach(function (c, i) { if (favNames.indexOf(c.name) !== -1) s.favorites.push(i); });
+  var ni = s.channels.findIndex(function (c) { return c.name === lastName; });
+  s.lastChannel = ni === -1 ? 0 : ni;
+  s.version = 5;
   return s;
 }
 function deepCopy(a) { return JSON.parse(JSON.stringify(a)); }
@@ -159,7 +163,7 @@ function plainStore() {
     favorites: store.favorites,
     collapsed: store.collapsed,
     filter: store.filter,
-    version: 4
+    version: 5
   };
 }
 
