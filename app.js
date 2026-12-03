@@ -230,6 +230,8 @@ var probeTimers = {};
 var digitBuf = '';
 var digitTimer = null;
 var switchToken = 0;       // guards async loads against rapid switching
+var silkRetriedFor = '';   // source already re-resolved once for expiry (guards loops)
+var autoMuted = false;     // muted by the autoplay fallback, not by the user
 
 /* ── capabilities ────────────────────────────────────────────────────── */
 function nativeHLS() {
@@ -285,6 +287,7 @@ function play(idx, why) {
   var token = ++switchToken;
   current = idx;
   urlIndex = 0;
+  silkRetriedFor = '';
   store.lastChannel = idx;
   saveState();
   if (digitTimer) { clearTimeout(digitTimer); digitTimer = null; digitBuf = ''; }
@@ -302,8 +305,11 @@ function tryPlay() {
   var p = video.play();
   if (p && p.catch) {
     p.catch(function () {
-      // autoplay blocked → retry muted (browsers allow muted autoplay)
+      // autoplay blocked → retry muted (browsers allow muted autoplay).
+      // Remember it was OUR decision: muted playback breaks AirPlay (no audio
+      // reaches the Apple TV), so we undo it as soon as audio is allowed again.
       video.muted = true;
+      autoMuted = true;
       var p2 = video.play();
       if (p2 && p2.catch) p2.catch(function () {});
       showOsd('🔇 ავტოპლეი ხმაგარეშედ — დააჭირეთ 🔊 ღილაკს ხმის ჩასართავად');
@@ -383,20 +389,32 @@ function loadUrl(idx, token, why) {
       : probeReachable(cand, 6000).then(function (ok) { return ok ? cand : false; });
     p.then(function (realUrl) {
       if (token !== switchToken) return;
-      if (realUrl) startPlayer(idx, realUrl, token, why);
+      if (realUrl) startPlayer(idx, realUrl, token, why, cand);
       else chain(i + 1);
     });
   }
   chain(urlIndex);
 }
 
-function startPlayer(idx, url, token, why) {
+function startPlayer(idx, url, token, why, cand) {
   if (IS_NATIVE) {
     // Safari / iOS: native HLS → best for AirPlay
     centerMsg.style.display = 'none';
     video.src = url;
     tryPlay();
-    video.onerror = function () { tryFallback(idx, token, why); };
+    video.onerror = function () {
+      if (token !== switchToken) return;
+      // Silk's signed playlist can expire mid-watch (long lock / sleep).
+      // Re-resolve the SAME slug once for a fresh signature before giving up
+      // and walking the fallback chain — otherwise a recoverable stream looks dead.
+      if (cand && isSilk(cand) && silkRetriedFor !== cand) {
+        silkRetriedFor = cand;
+        showOsd('⟳ ხელახლა დაკავშირება…');
+        setTimeout(function () { if (token === switchToken) loadUrl(idx, token, 'resilk'); }, 700);
+        return;
+      }
+      tryFallback(idx, token, why);
+    };
     video.addEventListener('loadeddata', function onld() {
       video.removeEventListener('loadeddata', onld);
       if (token === switchToken) updateStatusUI('on');
@@ -649,6 +667,7 @@ function probeChannel(i, onDone) {
     return;
   }
   var ctl = ('AbortController' in window) ? new AbortController() : null;
+  if (ctl) probeAborts.push(ctl);
   var t = setTimeout(function () { if (ctl) ctl.abort(); finish('off'); }, 8000);
   try {
     var p = fetch(first, { method: 'GET', signal: ctl ? ctl.signal : undefined, cache: 'no-store' });
@@ -662,16 +681,27 @@ function probeChannel(i, onDone) {
   } catch (e) { clearTimeout(t); finish('off'); }
 }
 var probeRunToken = 0;
-function probeAll() {
+var probeAborts = [];
+var lastProbeAt = 0;
+function isAirplaying() {
+  return !!(video && video.webkitCurrentPlaybackTargetIsWireless);
+}
+/* Battery / data: probe ONLY the rows that are on screen, concurrency 3, and
+   never while the page is hidden or while AirPlay owns the stream.
+   The old version fetched 46 manifests every 2 minutes forever — constant
+   radio wakeups for status dots nobody was looking at. */
+function probeAll(force) {
+  if (!force && (document.hidden || isAirplaying())) return;
+  lastProbeAt = Date.now();
   var runToken = ++probeRunToken;
   var queue = [];
-  store.channels.forEach(function (c, i) {
-    if (i === current) return; // active channel status is managed by the player
-    queue.push(i);
-  });
+  var vis = visibleChannels();
+  for (var k = 0; k < vis.length && queue.length < 12; k++) {
+    if (vis[k] !== current) queue.push(vis[k]); // active channel is the player's job
+  }
   var pos = 0;
   var active = 0;
-  var limit = 6;
+  var limit = 3;
   function pump() {
     if (runToken !== probeRunToken) return;
     while (active < limit && pos < queue.length) {
@@ -683,6 +713,12 @@ function probeAll() {
     }
   }
   pump();
+}
+/* called on hide / AirPlay start: stop the queue and kill in-flight manifests */
+function cancelProbes() {
+  probeRunToken++;
+  probeAborts.forEach(function (c) { try { c.abort(); } catch (e) {} });
+  probeAborts = [];
 }
 
 /* ── favorites ───────────────────────────────────────────────────────── */
@@ -759,6 +795,7 @@ function toggleFullscreen() {
 }
 function toggleMute() {
   video.muted = !video.muted;
+  autoMuted = false;              // explicit user choice — stop treating it as fallback
   store.muted = video.muted;
   syncMuteBtn();
   saveState();
@@ -793,6 +830,9 @@ function showTip(text, x, y) {
 if (airplayBtn) {
   airplayBtn.addEventListener('click', function (e) {
     if (IS_WEBKIT && video.webkitShowPlaybackTargetPicker) {
+      // iOS refuses the route picker while the element is paused and the
+      // native-player route needs a live AVPlayer — start playback first.
+      if (video.paused) tryPlay();
       // This tap is a user gesture — the ONLY context where webkitEnterFullscreen
       // is allowed. Enter the native fullscreen player FIRST (its AVPlayer keeps
       // playing through a screen lock), then open the AirPlay picker from inside it.
@@ -808,60 +848,139 @@ if (airplayBtn) {
     }
   });
   video.addEventListener('webkitplaybacktargetavailabilitychanged', function (e) {
-    airplayBtn.style.opacity = e.availability === 'available' ? '1' : '.45';
+    var avail = e.availability === 'available';
+    airplayBtn.style.opacity = avail ? '1' : '.45';
+    // a route-less button that still looks clickable is the "it doesn't work" bug
+    airplayBtn.disabled = !avail;
+    airplayBtn.title = avail ? 'AirPlay' : 'AirPlay მოწყობილობა ვერ მოიძებნა (Safari / iOS)';
   });
 }
 
 /* AirPlay + screen lock: inline <video> pauses when the iPad/iPhone locks
    (WebKit pauses tab playback on lock), which kills the stream on the Apple TV.
    The native fullscreen player (AVPlayer) keeps playing through the lock and
-   gives lock-screen controls — so while AirPlay is active we move playback into
-   the native fullscreen player, and return to inline when AirPlay ends. */
+   gives lock-screen controls — so while AirPlay is active we keep playback in
+   the native fullscreen player and return to inline when AirPlay ends.
+
+   IMPORTANT: webkitEnterFullscreen only works inside a user gesture. The old
+   code tried it 400ms after the route changed — outside any gesture, so it
+   silently failed (or threw) and the stream died on the next lock. Now: if the
+   picker was opened from our own button we are already fullscreen; if the user
+   picked the route from Safari's native controls we show a ONE-TAP chip over
+   the video instead of a doomed attempt. */
 var airplayWasWireless = false;
-var airplayFsAuto = false;      // we auto-entered native fullscreen for AirPlay
-var airplayFsBlocked = false;   // user exited fullscreen — don't force it back this session
-function enterAirplayFullscreen() {
-  if (airplayFsBlocked || airplayFsAuto || !IS_NATIVE) return;
-  if (video.webkitDisplayingFullscreen) { airplayFsAuto = true; return; }
-  try {
-    video.webkitEnterFullscreen();
-    airplayFsAuto = true;
-  } catch (e) {
-    // not gesture-eligible right now — tell the user the manual path
-    showOsd('AirPlay: დააჭირეთ ⛶ სრულ ეკრანს, თორემ ჩაკეტვისას სტრიმი გაწყდება');
-  }
+var airplayFsAuto = false;      // we entered native fullscreen for AirPlay
+var airplayFsBlocked = false;   // user exited fullscreen — don't nag this session
+var apHint = null;
+
+function setAirplayMode(on) {
+  document.body.classList.toggle('airplay', on);
+  if (airplayBtn) airplayBtn.classList.toggle('on', on);
+}
+function hideAirplayHint() {
+  if (apHint && apHint.parentNode) apHint.parentNode.removeChild(apHint);
+  apHint = null;
+}
+function showAirplayHint() {
+  if (apHint || airplayFsBlocked || !IS_NATIVE) return;
+  if (video.webkitDisplayingFullscreen) return;
+  apHint = document.createElement('button');
+  apHint.type = 'button';
+  apHint.className = 'ap-hint';
+  apHint.textContent = '⛶ სრულ ეკრანზე — ჩაკეტვისას სტრიმი სტაბილურია';
+  // real tap → gesture-eligible fullscreen
+  apHint.addEventListener('click', function () {
+    hideAirplayHint();
+    try { video.webkitEnterFullscreen(); airplayFsAuto = true; } catch (e) {}
+  });
+  screenBox.appendChild(apHint);
 }
 video.addEventListener('webkitcurrentplaybacktargetiswirelesschanged', function () {
   var wireless = !!video.webkitCurrentPlaybackTargetIsWireless;
+  setAirplayMode(wireless);
   if (wireless && !airplayWasWireless) {
     airplayFsBlocked = false;
-    // small delay so the AirPlay session is established before going fullscreen
-    setTimeout(function () {
-      if (video.webkitCurrentPlaybackTargetIsWireless && !video.paused) enterAirplayFullscreen();
-    }, 400);
+    // our own button already put us in the native player (inside the tap);
+    // otherwise only a real tap can get us there — offer it.
+    if (video.webkitDisplayingFullscreen) {
+      airplayFsAuto = true;
+      hideAirplayHint();
+      showOsd('📡 AirPlay ჩართულია — ტრანსლიაცია Apple TV-ზეა');
+    } else {
+      showAirplayHint();   // the chip IS the notice — don't stack an OSD on top of it
+    }
+    // A muted element AirPlays silence to the TV — restore sound if WE muted it.
+    if (autoMuted && !store.muted) { video.muted = false; autoMuted = false; syncMuteBtn(); }
+    cancelProbes();                    // TV does the streaming — stop burning radio
   } else if (!wireless && airplayWasWireless) {
     airplayFsBlocked = false;
+    hideAirplayHint();
     if (airplayFsAuto) {
       airplayFsAuto = false;
       try { video.webkitExitFullscreen(); } catch (e) {}
     }
+    showOsd('📡 AirPlay გათიშულია');
+    probeAll();
   }
   airplayWasWireless = wireless;
 });
 video.addEventListener('webkitendfullscreen', function () {
-  if (airplayFsAuto) { airplayFsAuto = false; airplayFsBlocked = true; }
+  if (airplayFsAuto) { airplayFsAuto = false; airplayFsBlocked = true; hideAirplayHint(); }
 });
 
-/* unlock/resume: if playback was running when the page got hidden (lock, tab
-   switch), restart it automatically on return — but never fight a user pause */
+/* ── recovery: lock, sleep, expired signed URL ────────────────────────────
+   Silk URLs are signed and expire; a long lock or a network blip leaves the
+   element with a dead playlist. Instead of a frozen frame we re-resolve the
+   source (fresh signature) and resume. */
 var wasPlayingWhenHidden = false;
+var resumeTimer = null;
+var stalling = false;
+var stallTimer = null;
+function recoverPlayback(why) {
+  if (current < 0) return;
+  loadUrl(current, switchToken, why || 'resume');
+}
+function armStall() {
+  if (stallTimer) return;
+  stallTimer = setTimeout(function () {
+    stallTimer = null;
+    if (!stalling || video.readyState >= 2 || document.hidden) return;
+    stalling = false;
+    showOsd('⟳ ტრანსლიაციის აღდგენა…');
+    recoverPlayback('stall');
+  }, 20000);
+}
+video.addEventListener('waiting', function () { stalling = true; armStall(); });
+['playing', 'canplay', 'timeupdate'].forEach(function (ev) {
+  video.addEventListener(ev, function () {
+    stalling = false;
+    if (stallTimer) { clearTimeout(stallTimer); stallTimer = null; }
+  });
+});
 document.addEventListener('visibilitychange', function () {
   if (document.hidden) {
     wasPlayingWhenHidden = !video.paused && !video.ended;
-  } else if (wasPlayingWhenHidden && video.paused) {
-    wasPlayingWhenHidden = false;
-    tryPlay();
+    cancelProbes();                       // no radio while the screen is off
+    if (resumeTimer) { clearTimeout(resumeTimer); resumeTimer = null; }
+    return;
   }
+  /* back from lock / tab switch */
+  if (wasPlayingWhenHidden) {
+    if (video.paused) tryPlay();
+    // deep check: if nothing is rendered after ~2.5s, re-resolve the source
+    if (resumeTimer) clearTimeout(resumeTimer);
+    resumeTimer = setTimeout(function () {
+      resumeTimer = null;
+      if (wasPlayingWhenHidden && (video.paused || video.readyState < 2 || video.error)) {
+        showOsd('⟳ ტრანსლიაციის აღდგენა…');
+        recoverPlayback('resume');
+      }
+      wasPlayingWhenHidden = false;
+    }, 2500);
+  }
+  // AirPlay still selected but the remote session got paused → nudge it back
+  if (isAirplaying() && video.paused) tryPlay();
+  if (Date.now() - lastProbeAt > 180000) probeAll();
 });
 
 /* ── settings modal ──────────────────────────────────────────────────── */
@@ -997,6 +1116,7 @@ function setFilter(f) {
   saveState();
   syncFilterButtons();
   renderList();
+  probeAll();   // the newly visible rows get their dots; skipped while hidden/AirPlay
 }
 document.querySelectorAll('.fbtn').forEach(function (b) {
   b.addEventListener('click', function () { setFilter(b.dataset.f); });
@@ -1030,7 +1150,9 @@ chlist.addEventListener('keydown', function (e) {
 });
 
 video.addEventListener('volumechange', function () {
-  store.volume = video.volume; store.muted = video.muted; syncMuteBtn(); saveState();
+  store.volume = video.volume;
+  if (!autoMuted) store.muted = video.muted;  // never persist our own autoplay mute
+  syncMuteBtn(); saveState();
 });
 
 centerMsg.addEventListener('click', function (e) {
@@ -1047,12 +1169,14 @@ function boot() {
   syncFilterButtons();
   video.volume = typeof store.volume === 'number' ? store.volume : 1;
   video.muted = !!store.muted;
+  autoMuted = false;
   syncMuteBtn();
   renderList();
   var start = Math.min(Math.max(store.lastChannel || 0, 0), store.channels.length - 1);
   play(start, 'boot');
-  probeAll();
-  window.setInterval(probeAll, 120000); // re-probe every 2 min
+  probeAll(true);
+  /* 5 min (was 2) and only while visible & not AirPlaying — see probeAll */
+  window.setInterval(function () { probeAll(false); }, 300000);
   /* one-time icon legend — header glyphs are not self-explanatory on touch */
   try {
     if (!localStorage.getItem('gtv_intro_v1')) {

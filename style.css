@@ -53,6 +53,20 @@ main{flex:1;display:flex;min-height:0}
   opacity:0;transition:opacity .25s;pointer-events:none;z-index:5;
 }
 .osd.show{opacity:1}
+/* AirPlay helper chip: the only way to reach the native fullscreen player
+   after the route was picked from Safari's controls (needs a real tap) */
+.ap-hint{
+  position:absolute;left:50%;top:14px;transform:translateX(-50%);z-index:7;
+  background:rgba(0,0,0,.82);border:1px solid var(--accent);color:var(--accent);
+  border-radius:10px;padding:10px 14px;font-size:12px;font-weight:700;
+  max-width:92%;white-space:normal;text-align:center;cursor:pointer;line-height:1.35;
+}
+.ap-hint:active{background:var(--accent);color:#0b0b0f}
+/* while the Apple TV is streaming the phone screen is only a remote — drop
+   the decorative animations so the page stops repainting for no reason */
+body.airplay .dot.probe,
+body.airplay .spin{animation:none}
+body.airplay .stage{background:#0b0b0f}
 .statusbar{
   position:absolute;left:14px;bottom:12px;display:flex;gap:8px;align-items:center;
   background:rgba(0,0,0,.55);backdrop-filter:blur(6px);border:1px solid var(--line);
@@ -215,6 +229,8 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-radius:4px;
      to the top so "connecting…" never covers the timeline/mute row */
   .statusbar{top:12px;bottom:auto}
   .badge-dead{top:58px}
+  /* native controls own the video's bottom edge — keep the hint off them */
+  .ap-hint{top:60px;font-size:11px;padding:7px 10px;max-width:88%;line-height:1.3}
 }
 @media (prefers-reduced-motion:reduce){
   *{transition:none!important;animation:none!important}
