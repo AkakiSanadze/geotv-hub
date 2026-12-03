@@ -6,11 +6,8 @@
 var DEFAULT_CHANNELS = [
   { name: 'პირველი არხი (1TV)', urls: ['https://tv.cdn.xsg.ge/gpb-1tv/index.m3u8', 'silk:gpb'] },
   { name: 'იმედი (Imedi TV)',   urls: ['https://tv.cdn.xsg.ge/imedihd/index.m3u8', 'silk:imedihd'] },
-  { name: 'რუსთავი 2 (Rustavi 2)', urls: [
-      'silk:rustavi2hqnew',
-      'http://nue01-edge01.itdc.ge/rustavi2hqnew/index.m3u8',
-      'http://dvrfl05.bozztv.com/gin-rustavi2/index.m3u8'
-  ], vlcUrl: 'http://nue01-edge01.itdc.ge/rustavi2hqnew/mpegts',
+  { name: 'რუსთავი 2 (Rustavi 2)', urls: ['silk:rustavi2hqnew'],
+     vlcUrl: 'http://nue01-edge01.itdc.ge/rustavi2hqnew/mpegts',
      note: 'Silk-ის ღია სტრიმი; თუ არ გაიხსნა — VLC-ში მუშაობს' },
   { name: 'ფორმულა (Formula)', urls: [
       'https://c4635.cdn.xsg.ge/c4635/TVFormula/index.m3u8',
@@ -224,6 +221,7 @@ var chSearch = $('#chSearch');
 var searchQuery = '';
 
 var hls = null;            // current hls.js instance
+var onLoadedData = null;   // native HLS loadeddata listener (cleaned on switch)
 var current = -1;          // index into store.channels
 var urlIndex = 0;          // which fallback candidate is in use
 var probeTimers = {};
@@ -277,6 +275,10 @@ function destroyHls() {
     try { hls.destroy(); } catch (e) {}
     hls = null;
   }
+  if (onLoadedData) {
+    video.removeEventListener('loadeddata', onLoadedData);
+    onLoadedData = null;
+  }
   video.onerror = null;
   video.removeAttribute('src');
   try { video.load(); } catch (e) {}
@@ -308,8 +310,8 @@ function tryPlay() {
       // autoplay blocked → retry muted (browsers allow muted autoplay).
       // Remember it was OUR decision: muted playback breaks AirPlay (no audio
       // reaches the Apple TV), so we undo it as soon as audio is allowed again.
-      video.muted = true;
       autoMuted = true;
+      video.muted = true;
       var p2 = video.play();
       if (p2 && p2.catch) p2.catch(function () {});
       showOsd('🔇 ავტოპლეი ხმაგარეშედ — დააჭირეთ 🔊 ღილაკს ხმის ჩასართავად');
@@ -319,22 +321,35 @@ function tryPlay() {
 
 /* preflight: is this host reachable at all? (no-cors: opaque response = reachable,
    regardless of CORS — dead hosts fail fast instead of burning the player's own timeouts) */
-function probeReachable(url, ms) {
+function probeReachable(url, ms, extSignal) {
   return new Promise(function (res) {
+    if (extSignal && extSignal.aborted) { res(false); return; }
     var done = false;
     var ctl = window.AbortController ? new AbortController() : null;
+    function onExtAbort() {
+      if (ctl) { try { ctl.abort(); } catch (e) {} }
+      settle(false);
+    }
+    if (extSignal) extSignal.addEventListener('abort', onExtAbort, { once: true });
     var t = setTimeout(function () {
       if (ctl) { try { ctl.abort(); } catch (e) {} }
-      if (!done) { done = true; res(false); }
+      settle(false);
     }, ms);
+    function settle(val) {
+      if (done) return;
+      done = true;
+      clearTimeout(t);
+      if (extSignal) extSignal.removeEventListener('abort', onExtAbort);
+      res(val);
+    }
     try {
       fetch(url, { cache: 'no-store', mode: 'no-cors', signal: ctl ? ctl.signal : undefined })
-        .then(function (r) {
-          if (!done) { done = true; clearTimeout(t); res(true); }
+        .then(function () {
+          settle(true);
           if (ctl) { try { ctl.abort(); } catch (e) {} }  // stop the body transfer (live TS never ends)
         })
-        .catch(function () { if (!done) { done = true; clearTimeout(t); res(false); } });
-    } catch (e) { if (!done) { done = true; clearTimeout(t); res(false); } }
+        .catch(function () { settle(false); });
+    } catch (e) { settle(false); }
   });
 }
 
@@ -361,9 +376,13 @@ function getSilkToken() {
   return silkTokPromise;
 }
 function isSilk(u) { return u.indexOf('silk:') === 0; }
-function resolveSilk(slug) {
+function resolveSilk(slug, signal) {
   return getSilkToken().then(function (t) {
-    return fetch(SILK_API + '/channel/chunk/' + slug, { headers: { Authorization: 'Bearer ' + t } });
+    if (signal && signal.aborted) return Promise.reject(new Error('aborted'));
+    return fetch(SILK_API + '/channel/chunk/' + slug, {
+      headers: { Authorization: 'Bearer ' + t },
+      signal: signal
+    });
   }).then(function (r) { return r.ok ? r.json() : Promise.reject(0); })
     .then(function (j) {
       var f = j && j.data && j.data.attributes && j.data.attributes.file;
@@ -383,6 +402,10 @@ function loadUrl(idx, token, why) {
     if (!ch || i >= ch.urls.length) { tryFallback(idx, token, 'exhausted'); return; }
     urlIndex = i;
     var cand = ch.urls[i];
+    if (location.protocol === 'https:' && cand.indexOf('http://') === 0) {
+      chain(i + 1);
+      return;
+    }
     var p = isSilk(cand) ? resolveSilk(cand.slice(5))
       .then(function (u) { return probeReachable(u, 6000).then(function (ok) { return ok ? u : false; }); })
       .catch(function () { return false; })
@@ -415,10 +438,14 @@ function startPlayer(idx, url, token, why, cand) {
       }
       tryFallback(idx, token, why);
     };
-    video.addEventListener('loadeddata', function onld() {
-      video.removeEventListener('loadeddata', onld);
+    onLoadedData = function () {
+      if (onLoadedData) {
+        video.removeEventListener('loadeddata', onLoadedData);
+        onLoadedData = null;
+      }
       if (token === switchToken) updateStatusUI('on');
-    });
+    };
+    video.addEventListener('loadeddata', onLoadedData);
     return;
   }
 
@@ -546,7 +573,7 @@ function updateStatusUI(state) {
     statusSt.classList.toggle('live', state === 'on');
     statusSt.title = u;
   }
-  renderDots();
+  if (current >= 0) renderDot(current);
 }
 
 /* ── OSD ─────────────────────────────────────────────────────────────── */
@@ -597,8 +624,10 @@ function renderList() {
   if (!vis.length) {
     if (searchQuery) {
       chlist.innerHTML = '<div class="empty">„' + escapeHtml(chSearch ? chSearch.value.trim() : searchQuery) + '“ — არხი ვერ მოიძებნა.</div>';
-    } else {
+    } else if (store.filter === 'fav') {
       chlist.innerHTML = '<div class="empty">★ რჩეული არხები ჯერ არ გაქვთ.<br>დააჭირეთ ვარსკვლავს არხის გვერდით,<br>რომ აქ გამოჩნდეს.</div>';
+    } else {
+      chlist.innerHTML = '<div class="empty">ამ კატეგორიაში არხები არ არის.</div>';
     }
     return;
   }
@@ -620,20 +649,21 @@ function updateActive() {
   var a = chlist.querySelector('.ch.active');
   if (a && a.scrollIntoView) { try { a.scrollIntoView({ block: 'nearest' }); } catch (e) {} }
 }
+function renderDot(i) {
+  var d = chlist.querySelector('[data-dot="' + i + '"]');
+  if (!d) return;
+  var c = store.channels[i];
+  if (!c) return;
+  var s;
+  if (probeTimers[i]) s = 'probe';
+  else if (i === current) s = c._status === 'off' ? 'off' : c._status === 'on' ? 'on' : 'probe';
+  else s = c._status || '';
+  d.className = 'dot' + (s === 'on' ? ' on' : s === 'off' ? ' off' : s === 'probe' ? ' probe' : '');
+}
 function renderDots() {
-  store.channels.forEach(function (c, i) {
-    var d = chlist.querySelector('[data-dot="' + i + '"]');
-    if (!d) return;
-    var s = probeTimers[i] ? 'probe' : (c._status || '');
-    d.className = 'dot' + (s === 'on' ? ' on' : s === 'off' ? ' off' : s === 'probe' ? ' probe' : '');
-  });
-  // active channel: show real state, 'probe' while still connecting (not a fake green)
-  if (current >= 0) {
-    var d2 = chlist.querySelector('[data-dot="' + current + '"]');
-    if (d2 && !probeTimers[current]) {
-      var st = store.channels[current]._status;
-      d2.className = 'dot' + (st === 'off' ? ' off' : st === 'on' ? ' on' : ' probe');
-    }
+  var dots = chlist.querySelectorAll('[data-dot]');
+  for (var k = 0; k < dots.length; k++) {
+    renderDot(parseInt(dots[k].dataset.dot, 10));
   }
 }
 function escapeHtml(s) {
@@ -643,42 +673,54 @@ function escapeHtml(s) {
 }
 
 /* ── stream probing (status dots) ────────────────────────────────────── */
-function probeChannel(i, onDone) {
+function removeAbort(ctl) {
+  if (!ctl) return;
+  var idx = probeAborts.indexOf(ctl);
+  if (idx !== -1) probeAborts.splice(idx, 1);
+}
+function probeChannel(i, onDone, runToken) {
   var ch = store.channels[i];
   if (!ch || !ch.urls.length) { if (onDone) onDone(); return; }
+  var ctl = ('AbortController' in window) ? new AbortController() : null;
+  if (ctl) probeAborts.push(ctl);
   probeTimers[i] = true;
-  renderDots();
+  renderDot(i);
   var done = false;
-  function finish(state) {
+  function finish(state, aborted) {
     if (done) return;
     done = true;
-    ch._status = state;
+    removeAbort(ctl);
+    if (!aborted && (runToken === undefined || runToken === probeRunToken)) {
+      ch._status = state;
+    }
     delete probeTimers[i];
-    renderDots();
+    renderDot(i);
     if (onDone) onDone();
   }
   var first = ch.urls[0];
-  if (isSilk(first)) {
-    var tt = setTimeout(function () { finish('off'); }, 9000);
-    resolveSilk(first.slice(5))
-      .then(function (u) { return probeReachable(u, 6000); })
-      .then(function (ok) { clearTimeout(tt); finish(ok ? 'on' : 'off'); })
-      .catch(function () { clearTimeout(tt); finish('off'); });
+  if (location.protocol === 'https:' && first.indexOf('http://') === 0) {
+    finish('off', false);
     return;
   }
-  var ctl = ('AbortController' in window) ? new AbortController() : null;
-  if (ctl) probeAborts.push(ctl);
-  var t = setTimeout(function () { if (ctl) ctl.abort(); finish('off'); }, 8000);
+  if (isSilk(first)) {
+    var tt = setTimeout(function () { if (ctl) ctl.abort(); finish('off', false); }, 9000);
+    resolveSilk(first.slice(5), ctl ? ctl.signal : undefined)
+      .then(function (u) { return probeReachable(u, 6000, ctl ? ctl.signal : undefined); })
+      .then(function (ok) { clearTimeout(tt); finish(ok ? 'on' : 'off', ctl && ctl.signal.aborted); })
+      .catch(function () { clearTimeout(tt); finish('off', ctl && ctl.signal.aborted); });
+    return;
+  }
+  var t = setTimeout(function () { if (ctl) ctl.abort(); finish('off', false); }, 8000);
   try {
     var p = fetch(first, { method: 'GET', signal: ctl ? ctl.signal : undefined, cache: 'no-store' });
     p.then(function (r) {
       clearTimeout(t);
-      if (!r.ok) { finish('off'); return; }
+      if (!r.ok) { finish('off', false); return; }
       r.text().then(function (txt) {
-        finish(/^#EXTM3U/.test(txt) ? 'on' : 'off');
-      }).catch(function () { finish('off'); });
-    }).catch(function () { clearTimeout(t); finish('off'); });
-  } catch (e) { clearTimeout(t); finish('off'); }
+        finish(/^#EXTM3U/.test(txt) ? 'on' : 'off', ctl && ctl.signal.aborted);
+      }).catch(function () { finish('off', ctl && ctl.signal.aborted); });
+    }).catch(function () { clearTimeout(t); finish('off', ctl && ctl.signal.aborted); });
+  } catch (e) { clearTimeout(t); finish('off', false); }
 }
 var probeRunToken = 0;
 var probeAborts = [];
@@ -709,7 +751,7 @@ function probeAll(force) {
       probeChannel(queue[pos++], function () {
         active--;
         pump();
-      });
+      }, runToken);
     }
   }
   pump();
@@ -724,12 +766,20 @@ function cancelProbes() {
 /* ── favorites ───────────────────────────────────────────────────────── */
 function toggleFav(i) {
   var p = store.favorites.indexOf(i);
-  if (p === -1) store.favorites.push(i); else store.favorites.splice(p, 1);
+  var nowFav = p === -1;
+  if (nowFav) store.favorites.push(i); else store.favorites.splice(p, 1);
   saveState();
-  renderList();
-  var star = chlist.querySelector('[data-star="' + i + '"]');
-  if (star) star.focus();
-  updateActive();
+  if (store.filter === 'fav') {
+    renderList();
+  } else {
+    var star = chlist.querySelector('[data-star="' + i + '"]');
+    if (star) {
+      star.classList.toggle('on', nowFav);
+      star.setAttribute('aria-pressed', nowFav ? 'true' : 'false');
+      star.textContent = nowFav ? '★' : '☆';
+      try { star.focus({ preventScroll: true }); } catch (e) { star.focus(); }
+    }
+  }
 }
 
 /* ── keyboard (remote-control emulation) ─────────────────────────────── */
@@ -789,9 +839,16 @@ function syncCollapseBtn() {
   btn.setAttribute('aria-expanded', store.collapsed ? 'false' : 'true');
 }
 function toggleFullscreen() {
+  if (IS_NATIVE && video.webkitEnterFullscreen) {
+    if (video.webkitDisplayingFullscreen && video.webkitExitFullscreen) {
+      try { video.webkitExitFullscreen(); } catch (e) {}
+    } else {
+      try { video.webkitEnterFullscreen(); } catch (e) {}
+    }
+    return;
+  }
   if (document.fullscreenElement) document.exitFullscreen().catch(function () {});
   else if (screenBox.requestFullscreen) screenBox.requestFullscreen().catch(function () {});
-  else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
 }
 function toggleMute() {
   video.muted = !video.muted;
@@ -938,7 +995,10 @@ var stalling = false;
 var stallTimer = null;
 function recoverPlayback(why) {
   if (current < 0) return;
-  loadUrl(current, switchToken, why || 'resume');
+  var token = ++switchToken;
+  urlIndex = 0;
+  silkRetriedFor = '';
+  loadUrl(current, token, why || 'resume');
 }
 function armStall() {
   if (stallTimer) return;
@@ -1087,6 +1147,8 @@ $('#resetModal').addEventListener('click', function () {
   store.channels = deepCopy(DEFAULT_CHANNELS);
   store.favorites = [];
   store.filter = 'all';
+  searchQuery = '';
+  if (chSearch) chSearch.value = '';
   syncFilterButtons();
   current = 0;
   saveState();
@@ -1151,7 +1213,8 @@ chlist.addEventListener('keydown', function (e) {
 
 video.addEventListener('volumechange', function () {
   store.volume = video.volume;
-  if (!autoMuted) store.muted = video.muted;  // never persist our own autoplay mute
+  if (autoMuted && !video.muted) autoMuted = false; // user unmuted via native controls
+  if (!autoMuted) store.muted = video.muted;        // never persist our own autoplay mute
   syncMuteBtn(); saveState();
 });
 
