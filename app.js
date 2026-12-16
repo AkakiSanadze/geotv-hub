@@ -1626,6 +1626,7 @@ if (chSearch) {
     renderList();
   });
 }
+$('#remoteBtn').addEventListener('click', function () { location.href = 'remote.html'; });
 $('#fsBtn').addEventListener('click', toggleFullscreen);
 $('#muteBtn').addEventListener('click', toggleMute);
 $('#pipBtn').addEventListener('click', togglePiP);
