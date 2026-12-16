@@ -236,10 +236,15 @@ var probeTimers = {};
 var digitBuf = '';
 var digitTimer = null;
 var switchToken = 0;       // guards async loads against rapid switching
-var silkRetriedFor = '';   // source already re-resolved once for expiry (guards loops)
 var autoMuted = false;     // muted by the autoplay fallback, not by the user
 var loadRun = 0;           // guards the url-preflight chain against stale callbacks
 var loadAbort = null;      // aborts the in-flight preflight fetches on switch
+var nativeRetry = 0;       // consecutive in-place native reload attempts
+var nativeRetryTimer = null;
+var nativeCand = '';       // original candidate string (e.g. 'silk:slug' or URL)
+var nativeLastUrl = '';    // last resolved URL assigned to video.src
+var nativeLastTime = 0;    // watchdog previous currentTime
+var nativeStuckSec = 0;    // watchdog accumulated stall seconds
 
 /* ── capabilities ────────────────────────────────────────────────────── */
 function nativeHLS() {
@@ -280,7 +285,40 @@ function ensureHls() {
 }
 
 /* ── channel switching ───────────────────────────────────────────────── */
+function clearNativeRetry() {
+  if (nativeRetryTimer) { clearTimeout(nativeRetryTimer); nativeRetryTimer = null; }
+  nativeRetry = 0;
+}
+function resetNativeState() {
+  clearNativeRetry();
+  nativeCand = '';
+  nativeLastUrl = '';
+  nativeLastTime = 0;
+  nativeStuckSec = 0;
+}
+function resolveSilkTimed(slug, ms) {
+  return new Promise(function (resolve, reject) {
+    var done = false;
+    var timer = setTimeout(function () {
+      if (done) return;
+      done = true;
+      reject(new Error('silk timeout'));
+    }, ms || 8000);
+    resolveSilk(slug).then(function (u) {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(u);
+    }, function (err) {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      reject(err);
+    });
+  });
+}
 function destroyHls() {
+  clearNativeRetry();
   if (hls) {
     try { hls.destroy(); } catch (e) {}
     hls = null;
@@ -299,7 +337,7 @@ function play(idx, why) {
   var token = ++switchToken;
   current = idx;
   urlIndex = 0;
-  silkRetriedFor = '';
+  resetNativeState();
   store.lastChannel = idx;
   saveState();
   if (digitTimer) { clearTimeout(digitTimer); digitTimer = null; digitBuf = ''; }
@@ -459,31 +497,84 @@ function loadUrl(idx, token, why) {
   chain(urlIndex);
 }
 
+function nativeFail(idx, token, why, reason) {
+  if (token !== switchToken) return;
+  if (nativeRetryTimer) return; // one retry is already scheduled for this failure
+  if (nativeRetry > 6) {
+    if (typeof apLog === 'function') apLog('native_fail_exhausted', { m: reason || '' });
+    tryFallback(idx, token, why);
+    return;
+  }
+  var attempt = nativeRetry++;
+  var delay = GeoTVAirplay.retryDelay(attempt);
+  if (typeof apLog === 'function') apLog('native_fail', { m: (reason || '') + ':' + attempt + ':' + delay });
+  showOsd('⟳ კავშირი ხელახლა მყარდება…');
+  nativeRetryTimer = setTimeout(function () {
+    nativeRetryTimer = null;
+    if (token !== switchToken) return;
+    softReloadNative(idx, token, why);
+  }, delay);
+}
+
+function softReloadNative(idx, token, why) {
+  if (token !== switchToken) return;
+  var ch = store.channels[idx];
+  var cand = (ch && ch.urls && ch.urls[urlIndex]) || '';
+  if (!cand) { tryFallback(idx, token, why); return; }
+  function apply(u) {
+    if (token !== switchToken) return;
+    centerMsg.style.display = 'none';
+    nativeCand = cand;
+    nativeLastUrl = u;
+    nativeLastTime = 0;
+    nativeStuckSec = 0;
+    if (video.getAttribute('src') === u) {
+      try { video.load(); } catch (e) {} // same direct URL: reload is the only way
+    } else {
+      video.src = u;                     // new signed URL: assign in place, keep the element/route
+    }
+    if (typeof apLog === 'function') apLog('soft_apply');
+    tryPlay();
+  }
+  if (isSilk(cand)) {
+    resolveSilkTimed(cand.slice(5), 8000).then(function (u) {
+      if (token !== switchToken) return;
+      apply(u);
+    }).catch(function () {
+      if (token !== switchToken) return;
+      nativeFail(idx, token, why, 'resolve');
+    });
+  } else {
+    apply(cand);
+  }
+}
+
 function startPlayer(idx, url, token, why, cand) {
   if (IS_NATIVE) {
-    // Safari / iOS: native HLS → best for AirPlay
+    // Safari / iOS: native HLS → best for AirPlay. Soft reloads keep this element alive.
     centerMsg.style.display = 'none';
+    nativeCand = cand || '';
+    nativeLastUrl = url;
+    nativeRetry = 0;
+    nativeStuckSec = 0;
+    nativeLastTime = 0;
     video.src = url;
     tryPlay();
     video.onerror = function () {
       if (token !== switchToken) return;
-      // Silk's signed playlist can expire mid-watch (long lock / sleep).
-      // Re-resolve the SAME slug once for a fresh signature before giving up
-      // and walking the fallback chain — otherwise a recoverable stream looks dead.
-      if (cand && isSilk(cand) && silkRetriedFor !== cand) {
-        silkRetriedFor = cand;
-        showOsd('⟳ ხელახლა დაკავშირება…');
-        setTimeout(function () { if (token === switchToken) loadUrl(idx, token, 'resilk'); }, 700);
-        return;
-      }
-      tryFallback(idx, token, why);
+      nativeFail(idx, token, why, 'error');
     };
     onLoadedData = function () {
       if (onLoadedData) {
         video.removeEventListener('loadeddata', onLoadedData);
         onLoadedData = null;
       }
-      if (token === switchToken) updateStatusUI('on');
+      if (token === switchToken) {
+        updateStatusUI('on');
+        nativeRetry = 0;
+        nativeStuckSec = 0;
+        nativeLastTime = video.currentTime;
+      }
     };
     video.addEventListener('loadeddata', onLoadedData);
     return;
@@ -1084,7 +1175,7 @@ function recoverPlayback(why) {
   if (current < 0) return;
   var token = ++switchToken;
   urlIndex = 0;
-  silkRetriedFor = '';
+  resetNativeState();
   loadUrl(current, token, why || 'resume');
 }
 function armStall() {
