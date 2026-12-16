@@ -281,6 +281,7 @@ var nativeCand = '';       // original candidate string (e.g. 'silk:slug' or URL
 var nativeLastUrl = '';    // last resolved URL assigned to video.src
 var nativeLastTime = 0;    // watchdog previous currentTime
 var nativeStuckSec = 0;    // watchdog accumulated stall seconds
+var nativeStableTicks = 0; // consecutive 4s ticks with advancing playback
 
 /* ── capabilities ────────────────────────────────────────────────────── */
 function nativeHLS() {
@@ -331,6 +332,7 @@ function resetNativeState() {
   nativeLastUrl = '';
   nativeLastTime = 0;
   nativeStuckSec = 0;
+  nativeStableTicks = 0;
 }
 function resolveSilkTimed(slug, ms) {
   return new Promise(function (resolve, reject) {
@@ -569,6 +571,7 @@ function softReloadNative(idx, token, why) {
     nativeLastUrl = u;
     nativeLastTime = 0;
     nativeStuckSec = 0;
+    nativeStableTicks = 0;
     if (video.getAttribute('src') === u) {
       try { video.load(); } catch (e) {} // same direct URL: reload is the only way
     } else {
@@ -604,8 +607,14 @@ function nativeWatchTick() {
     return;
   }
   var t = video.currentTime;
-  if (t > nativeLastTime + 0.2) nativeStuckSec = 0;
-  else nativeStuckSec += 4;
+  if (t > nativeLastTime + 0.2) {
+    nativeStuckSec = 0;
+    if (nativeStableTicks < 4) nativeStableTicks++;
+    if (nativeStableTicks >= 4) nativeRetry = 0; // ~16s steady playback clears backoff
+  } else {
+    nativeStuckSec += 4;
+    if (nativeStuckSec >= 4) nativeStableTicks = 0;
+  }
   nativeLastTime = t;
   var decision = GeoTVAirplay.recoveryDecision({
     hidden: document.hidden,
@@ -634,6 +643,7 @@ function startPlayer(idx, url, token, why, cand) {
     nativeRetry = 0;
     nativeStuckSec = 0;
     nativeLastTime = 0;
+    nativeStableTicks = 0;
     if (typeof apLog === 'function') apLog('native_start', { m: why || '' });
     video.src = url;
     tryPlay();
@@ -651,6 +661,7 @@ function startPlayer(idx, url, token, why, cand) {
         nativeRetry = 0;
         nativeStuckSec = 0;
         nativeLastTime = video.currentTime;
+        nativeStableTicks = 0;
       }
     };
     video.addEventListener('loadeddata', onLoadedData);
