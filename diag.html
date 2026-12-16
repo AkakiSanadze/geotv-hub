@@ -35,6 +35,13 @@
   var API = 'https://api-new.silkgo.ge/api/v1';
   var token = null;
   try {
+    log('\n0) no-cors GET api-new.silkgo.ge (TLS-only check) …');
+    await withTimeout(fetch(API + '/auth/token', { mode: 'no-cors', cache: 'no-store' }), 10000, 'tls-check');
+    log('   OK — კავშირი დადგა (opaque)', 'ok');
+  } catch (e) {
+    log('   ✗ ' + e.name + ': ' + e.message + ' — TLS/სერტიფიკატი ან ქსელი', 'bad');
+  }
+  try {
     log('\n1) POST auth/token …');
     var r = await withTimeout(fetch(API + '/auth/token', {
       method: 'POST',
