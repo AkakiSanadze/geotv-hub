@@ -1342,6 +1342,23 @@ document.addEventListener('visibilitychange', function () {
   if (Date.now() - lastProbeAt > 180000) probeAll();
 });
 
+window.addEventListener('offline', function () {
+  if (typeof apLog === 'function') apLog('net_offline');
+  showOsd('⚠ ინტერნეტი გაითიშა');
+});
+window.addEventListener('online', function () {
+  if (typeof apLog === 'function') apLog('net_online');
+  if (current < 0 || document.hidden) return;
+  showOsd('⟳ ინტერნეტი დაბრუნდა — ვამოწმებ სტრიმს…');
+  setTimeout(function () {
+    if (current < 0 || document.hidden) return;
+    if (video.error || (!video.paused && video.readyState < 2)) {
+      if (IS_NATIVE) nativeFail(current, switchToken, 'online', 'network');
+      else recoverPlayback('online');
+    }
+  }, 1500);
+});
+
 /* ── settings modal ──────────────────────────────────────────────────── */
 var overlay = $('#overlay');
 function openModal(editIdx) {
