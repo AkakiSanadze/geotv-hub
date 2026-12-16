@@ -13,58 +13,63 @@
 </head>
 <body>
 <h1>GeoTV Hub — Silk დიაგნოსტიკა</h1>
-<p>გვერდი ავტომატურად ამოწმებს Silk-ის API-ს. დაელოდე რამდენიმე წამს და გადაუღე სკრინშოტი.</p>
+<p>გვერდი ავტომატურად ამოწმებს Silk-ის API-ს. დაელოდე ~15 წამს და გადაუღე სკრინშოტი.</p>
 <pre id="out">იწყება…</pre>
 <script>
-(function () {
+(async function () {
   var out = document.getElementById('out');
   var lines = [];
   function log(msg, cls) {
     lines.push((cls ? '<span class="' + cls + '">' : '') + msg + (cls ? '</span>' : ''));
     out.innerHTML = lines.join('\n');
   }
+  function withTimeout(p, ms, label) {
+    return new Promise(function (res, rej) {
+      var t = setTimeout(function () { rej(new Error('TIMEOUT ' + label + ' (' + ms + 'ms)')); }, ms);
+      p.then(function (v) { clearTimeout(t); res(v); }, function (e) { clearTimeout(t); rej(e); });
+    });
+  }
   log('UA: ' + navigator.userAgent);
   log('origin: ' + location.origin + ' | protocol: ' + location.protocol);
   log('onLine: ' + navigator.onLine);
   var API = 'https://api-new.silkgo.ge/api/v1';
   var token = null;
-  log('\n1) POST auth/token …');
-  fetch(API + '/auth/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ grant_type: 'client_implicit', client_id: 7 })
-  }).then(function (r) {
+  try {
+    log('\n1) POST auth/token …');
+    var r = await withTimeout(fetch(API + '/auth/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ grant_type: 'client_implicit', client_id: 7 })
+    }), 10000, 'token');
+    var t = await r.text();
     log('   HTTP ' + r.status, r.ok ? 'ok' : 'bad');
-    return r.text();
-  }).then(function (t) {
     log('   body: ' + t.slice(0, 120));
     try { token = JSON.parse(t).access_token; } catch (e) {}
     if (!token) throw new Error('no access_token');
+
     log('\n2) GET channel/chunk/rustavi2hqnew …');
-    return fetch(API + '/channel/chunk/rustavi2hqnew', { headers: { Authorization: 'Bearer ' + token } });
-  }).then(function (r) {
-    log('   HTTP ' + r.status, r.ok ? 'ok' : 'bad');
-    return r.text();
-  }).then(function (t) {
-    log('   body: ' + t.slice(0, 180));
+    var r2 = await withTimeout(fetch(API + '/channel/chunk/rustavi2hqnew', {
+      headers: { Authorization: 'Bearer ' + token }
+    }), 10000, 'chunk');
+    var t2 = await r2.text();
+    log('   HTTP ' + r2.status, r2.ok ? 'ok' : 'bad');
+    log('   body: ' + t2.slice(0, 180));
     var file = null;
-    try { file = JSON.parse(t).data.attributes.file; } catch (e) {}
-    if (!file) return;
-    log('\n3) fetch(mode:no-cors) signed itdc URL …');
-    return fetch(file, { mode: 'no-cors', cache: 'no-store' }).then(function () {
+    try { file = JSON.parse(t2).data.attributes.file; } catch (e) {}
+    if (file) {
+      log('\n3) fetch(mode:no-cors) signed itdc URL …');
+      await withTimeout(fetch(file, { mode: 'no-cors', cache: 'no-store' }), 10000, 'itdc');
       log('   OK (opaque response)', 'ok');
-      return new Promise(function (res) { setTimeout(res, 300); });
-    });
-  }).then(function () {
+    }
+
     log('\n4) fetch /api/silk proxy …');
-    return fetch('/api/silk?slug=rustavi2hqnew').then(function (r) {
-      return r.text().then(function (t) {
-        log('   HTTP ' + r.status + ' ' + t.slice(0, 180), r.ok ? 'ok' : 'bad');
-      });
-    });
-  }).catch(function (e) {
+    var r4 = await withTimeout(fetch('/api/silk?slug=rustavi2hqnew'), 10000, 'proxy');
+    var t4 = await r4.text();
+    log('   HTTP ' + r4.status + ' ' + t4.slice(0, 180), r4.ok ? 'ok' : 'bad');
+  } catch (e) {
     log('\n✗ ERROR: ' + e.name + ': ' + e.message, 'bad');
-  });
+  }
+  log('\n— დასრულდა —');
 })();
 </script>
 </body>
