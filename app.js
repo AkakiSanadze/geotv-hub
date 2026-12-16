@@ -467,7 +467,7 @@ function getSilkToken() {
   return silkTokPromise;
 }
 function isSilk(u) { return u.indexOf('silk:') === 0; }
-function resolveSilk(slug, signal) {
+function resolveSilkDirect(slug, signal) {
   return getSilkToken().then(function (t) {
     if (signal && signal.aborted) return Promise.reject(new Error('aborted'));
     return fetch(SILK_API + '/channel/chunk/' + slug, {
@@ -479,6 +479,28 @@ function resolveSilk(slug, signal) {
       var f = j && j.data && j.data.attributes && j.data.attributes.file;
       if (!f) throw 0;
       return f;
+    });
+}
+/* On http(s) resolve through our own /api/silk serverless proxy first: Silk's
+   api-new.silkgo.ge cert is rooted at DigiCert TLS RSA4096 Root G5, which
+   iOS 15's trust store lacks (fetch fails → every Silk-only channel showed
+   offline on iOS 15). The proxy returns the same signed URL on *.itdc.ge,
+   whose chain iOS 15 trusts. file:// (no proxy) and proxy failures fall back
+   to the direct API. */
+var SILK_PROXY = (location.protocol === 'https:' || location.protocol === 'http:')
+  ? '/api/silk?slug=' : null;
+function resolveSilk(slug, signal) {
+  if (!SILK_PROXY) return resolveSilkDirect(slug, signal);
+  return fetch(SILK_PROXY + encodeURIComponent(slug), { signal: signal })
+    .then(function (r) { return r.ok ? r.json() : Promise.reject(0); })
+    .then(function (j) {
+      var f = j && j.file;
+      if (!f) throw 0;
+      return f;
+    })
+    .catch(function (err) {
+      if (signal && signal.aborted) throw err;
+      return resolveSilkDirect(slug, signal);
     });
 }
 
