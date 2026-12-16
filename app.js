@@ -1041,7 +1041,8 @@ function nextChannel(dir) {
 function commitDigits() {
   var n = parseInt(digitBuf, 10);
   digitBuf = '';
-  if (!isNaN(n) && n >= 1 && n <= store.channels.length) play(n - 1);
+  if (digitTimer) { clearTimeout(digitTimer); digitTimer = null; }
+  if (!isNaN(n) && GeoTvRemote.validChannel(n, store.channels.length)) play(n - 1);
   else if (!isNaN(n)) showOsd('არხი ' + n + ' არ არსებობს');
 }
 document.addEventListener('keydown', function (e) {
@@ -1053,12 +1054,11 @@ document.addEventListener('keydown', function (e) {
   var k = e.key;
   if (k >= '0' && k <= '9') {
     e.preventDefault();
-    digitBuf += k;
-    showOsd('არხი: ' + digitBuf + '_');
+    var step = GeoTvRemote.digitStep(digitBuf, k, store.channels.length);
+    digitBuf = step.buf;
+    showOsd('არხი: ' + digitBuf + (step.wait ? '_' : ''));
     if (digitTimer) clearTimeout(digitTimer);
-    // instant jump for single digits 1-9; two-digit channels (10+) wait 700ms
-    if (digitBuf.length === 1 && store.channels.length <= 9) commitDigits();
-    else if (parseInt(digitBuf, 10) * 10 > store.channels.length) commitDigits();
+    if (step.commit) commitDigits();
     else digitTimer = setTimeout(commitDigits, 700);
     return;
   }
