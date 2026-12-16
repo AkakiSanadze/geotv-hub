@@ -355,6 +355,10 @@ function tryPlay() {
   var p = video.play();
   if (p && p.catch) {
     p.catch(function () {
+      if (!GeoTVAirplay.mutedFallbackAllowed(isAirplaying())) {
+        if (typeof apLog === 'function') apLog('muted_fallback_blocked');
+        return;
+      }
       // autoplay blocked → retry muted (browsers allow muted autoplay).
       // Remember it was OUR decision: muted playback breaks AirPlay (no audio
       // reaches the Apple TV), so we undo it as soon as audio is allowed again.
@@ -1233,6 +1237,7 @@ video.addEventListener('waiting', function () { stalling = true; armStall(); });
   });
 });
 document.addEventListener('visibilitychange', function () {
+  if (typeof apLog === 'function') apLog('vis', { m: document.hidden ? 'h' : 'v' });
   if (document.hidden) {
     wasPlayingWhenHidden = !video.paused && !video.ended;
     cancelProbes();                       // no radio while the screen is off
@@ -1242,16 +1247,33 @@ document.addEventListener('visibilitychange', function () {
   /* back from lock / tab switch */
   if (wasPlayingWhenHidden) {
     if (video.paused) tryPlay();
-    // deep check: if nothing is rendered after ~2.5s, re-resolve the source
     if (resumeTimer) clearTimeout(resumeTimer);
     resumeTimer = setTimeout(function () {
       resumeTimer = null;
-      if (wasPlayingWhenHidden && (video.paused || video.readyState < 2 || video.error)) {
-        showOsd('⟳ ტრანსლიაციის აღდგენა…');
+      if (!wasPlayingWhenHidden) return;
+      if (isAirplaying()) {
+        /* NEVER destroy the element while AirPlay is active: removeAttribute+load()
+           ends the AVPlayer item and drops the Apple TV route. Decide softly. */
+        var decision = GeoTVAirplay.recoveryDecision({
+          hidden: document.hidden,
+          airplay: true,
+          paused: video.paused,
+          readyState: video.readyState,
+          error: video.error ? 1 : 0,
+          stuckSec: 0
+        });
+        if (decision === 'soft_reload') {
+          showOsd('⟳ სტრიმი აღდგება…');
+          nativeFail(current, switchToken, 'resume', 'resume');
+        } else if (decision === 'play') {
+          tryPlay();
+        }
+      } else if (video.paused || video.readyState < 2 || video.error) {
+        showOsd('⟳ ტრანსლაციის აღდგენა…');
         recoverPlayback('resume');
       }
       wasPlayingWhenHidden = false;
-    }, 2500);
+    }, 3000);
   }
   // AirPlay still selected but the remote session got paused → nudge it back
   if (isAirplaying() && video.paused) tryPlay();
