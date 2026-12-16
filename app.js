@@ -223,14 +223,21 @@ var chlist = $('#chlist');
 var osd = $('#osd');
 var centerMsg = $('#centerMsg');
 var badgeDead = $('#badgeDead');
-var statusName = $('#statusName');
-var statusSt = $('#statusSt');
 var chSearch = $('#chSearch');
 var searchQuery = '';
+var searchProbeTimer = null;
 
 var AP_LOG_KEY = 'geotv_ap_log_v1';
 var apLogBuf = [];
 try { apLogBuf = JSON.parse(localStorage.getItem(AP_LOG_KEY) || '[]') || []; } catch (e) { apLogBuf = []; }
+var apLogDirty = false;
+var apLogFlushTimer = null;
+function flushApLog() {
+  if (apLogFlushTimer) { clearTimeout(apLogFlushTimer); apLogFlushTimer = null; }
+  if (!apLogDirty) return;
+  apLogDirty = false;
+  try { localStorage.setItem(AP_LOG_KEY, JSON.stringify(apLogBuf)); } catch (e) {}
+}
 var diagEl = $('#apDiag');
 var diagLogEl = $('#apDiagLog');
 var bootAt = Date.now();
@@ -252,7 +259,10 @@ function apLog(kind, extra) {
   }
   apLogBuf.push(rec);
   if (apLogBuf.length > 150) apLogBuf.shift();
-  try { localStorage.setItem(AP_LOG_KEY, JSON.stringify(apLogBuf)); } catch (e) {}
+  /* defer the synchronous localStorage rewrite: heartbeat + video events used
+     to rewrite the whole buffer every few seconds (battery drain on iPad) */
+  apLogDirty = true;
+  if (!apLogFlushTimer) apLogFlushTimer = setTimeout(flushApLog, 15000);
   if (diagEl && diagEl.classList.contains('open')) renderDiag();
 }
 function renderDiag() {
@@ -423,6 +433,12 @@ function play(idx, why) {
   var token = ++switchToken;
   current = idx;
   urlIndex = 0;
+  /* an autoplay-mute fallback from the previous channel must not leak into the
+     next one as permanent silence (the user's own mute preference is store.muted) */
+  if (autoMuted) {
+    autoMuted = false;
+    if (!store.muted && video.muted) { video.muted = false; syncMuteBtn(); }
+  }
   resetNativeState();
   store.lastChannel = idx;
   if (typeof apLog === 'function') apLog('play', { m: store.channels[idx].name });
@@ -505,16 +521,22 @@ var silkTokPromise = null;
 function getSilkToken() {
   if (silkTok && silkTok.exp > Date.now() + 3600e3) return Promise.resolve(silkTok.t);
   if (silkTokPromise) return silkTokPromise;
+  /* silent token fetch must not hang every Silk resolve forever */
+  var ctl = ('AbortController' in window) ? new AbortController() : null;
+  var timer = ctl ? setTimeout(function () { try { ctl.abort(); } catch (e) {} }, 8000) : null;
   silkTokPromise = fetch(SILK_API + '/auth/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ grant_type: 'client_implicit', client_id: 7 })
+    body: JSON.stringify({ grant_type: 'client_implicit', client_id: 7 }),
+    signal: ctl ? ctl.signal : undefined
   }).then(function (r) { return r.json(); }).then(function (j) {
+    if (timer) clearTimeout(timer);
     if (!j.access_token) throw 0;
     silkTok = { t: j.access_token, exp: Date.now() + (j.expires_in || 86400) * 1000 };
     silkTokPromise = null;
     return silkTok.t;
   }).catch(function (err) {
+    if (timer) clearTimeout(timer);
     silkTokPromise = null;
     throw err;
   });
@@ -631,6 +653,7 @@ function softReloadNative(idx, token, why) {
     } else {
       video.src = u;                     // new signed URL: assign in place, keep the element/route
     }
+    bindNativeSource(idx, token, why);
     if (typeof apLog === 'function') apLog('soft_apply');
     tryPlay();
   }
@@ -688,6 +711,35 @@ function startNativeWatch() {
   nativeWatchTimer = setInterval(nativeWatchTick, 4000);
 }
 
+/* (re)bind the native-element error/loadeddata listeners to the CURRENT load.
+   A soft reload reuses the same <video>, so without rebinding the old closures
+   keep an OLD switchToken + idx: status never flipped to LIVE and errors waited
+   for the 4 s watchdog after an AirPlay channel switch. */
+function bindNativeSource(idx, token, why) {
+  video.onerror = function () {
+    if (token !== switchToken) return;
+    nativeFail(idx, token, why, 'error');
+  };
+  if (onLoadedData) {
+    video.removeEventListener('loadeddata', onLoadedData);
+    onLoadedData = null;
+  }
+  onLoadedData = function () {
+    if (onLoadedData) {
+      video.removeEventListener('loadeddata', onLoadedData);
+      onLoadedData = null;
+    }
+    if (token === switchToken) {
+      updateStatusUI('on');
+      nativeRetry = 0;
+      nativeStuckSec = 0;
+      nativeLastTime = video.currentTime;
+      nativeStableTicks = 0;
+    }
+  };
+  video.addEventListener('loadeddata', onLoadedData);
+}
+
 function startPlayer(idx, url, token, why, cand) {
   if (IS_NATIVE) {
     // Safari / iOS: native HLS → best for AirPlay. Soft reloads keep this element alive.
@@ -700,25 +752,8 @@ function startPlayer(idx, url, token, why, cand) {
     nativeStableTicks = 0;
     if (typeof apLog === 'function') apLog('native_start', { m: why || '' });
     video.src = url;
+    bindNativeSource(idx, token, why);
     tryPlay();
-    video.onerror = function () {
-      if (token !== switchToken) return;
-      nativeFail(idx, token, why, 'error');
-    };
-    onLoadedData = function () {
-      if (onLoadedData) {
-        video.removeEventListener('loadeddata', onLoadedData);
-        onLoadedData = null;
-      }
-      if (token === switchToken) {
-        updateStatusUI('on');
-        nativeRetry = 0;
-        nativeStuckSec = 0;
-        nativeLastTime = video.currentTime;
-        nativeStableTicks = 0;
-      }
-    };
-    video.addEventListener('loadeddata', onLoadedData);
     return;
   }
 
@@ -737,21 +772,21 @@ function startPlayer(idx, url, token, why, cand) {
       fragLoadingTimeOut: 20000,
       fragLoadingMaxRetry: 4
     };
-    hls = new Hls(conf);
+    var inst = hls = new Hls(conf);
     var started = false;     // MANIFEST_PARSED fired → mid-stream recovery is meaningful
     var netRetried = false;
     var mediaRetried = false;
-    hls.on(Hls.Events.MANIFEST_PARSED, function () {
-      if (token !== switchToken) return;
+    inst.on(Hls.Events.MANIFEST_PARSED, function () {
+      if (token !== switchToken || hls !== inst) return;
       started = true;
       centerMsg.style.display = 'none';
       tryPlay();
     });
-    hls.on(Hls.Events.FRAG_LOADED, function () {
-      if (token === switchToken) updateStatusUI('on');
+    inst.on(Hls.Events.FRAG_LOADED, function () {
+      if (token === switchToken && hls === inst && statusState !== 'on') updateStatusUI('on');
     });
-    hls.on(Hls.Events.ERROR, function (evt, data) {
-      if (token !== switchToken || !hls) return;
+    inst.on(Hls.Events.ERROR, function (evt, data) {
+      if (token !== switchToken || hls !== inst) return;
       var isManifestErr = data.details === 'manifestLoadError' ||
                           data.details === 'manifestParsingError' ||
                           data.details === 'manifestIncompatibleCodecsError';
@@ -766,20 +801,20 @@ function startPlayer(idx, url, token, why, cand) {
           if (netRetried) { tryFallback(idx, token, why); break; }
           netRetried = true;
           setTimeout(function () {
-            if (token === switchToken && hls) { try { hls.startLoad(); } catch (e) {} }
+            if (token === switchToken && hls === inst) { try { inst.startLoad(); } catch (e) {} }
           }, 1200);
           break;
         case Hls.ErrorTypes.MEDIA_ERROR:
           if (mediaRetried) { tryFallback(idx, token, 'fallback'); break; }
           mediaRetried = true;
-          try { hls.recoverMediaError(); } catch (e) { tryFallback(idx, token, 'fallback'); }
+          try { inst.recoverMediaError(); } catch (e) { tryFallback(idx, token, 'fallback'); }
           break;
         default:
           tryFallback(idx, token, 'fallback');
       }
     });
-    hls.loadSource(url);
-    hls.attachMedia(video);
+    inst.loadSource(url);
+    inst.attachMedia(video);
   });
 }
 
@@ -841,16 +876,8 @@ function updateStatusUI(state) {
     } else {
       delete store.channels[current]._status;
     }
+    renderDot(current);
   }
-  if (statusName && current >= 0) {
-    statusName.textContent = (current + 1) + ' · ' + store.channels[current].name;
-    var u = store.channels[current].urls[urlIndex] || '';
-    statusSt.textContent = state === 'on' ? '● LIVE' :
-      state === 'off' ? '● offline' : '● connecting…';
-    statusSt.classList.toggle('live', state === 'on');
-    statusSt.title = u;
-  }
-  if (current >= 0) renderDot(current);
   postState();
 }
 
@@ -1415,6 +1442,7 @@ document.addEventListener('visibilitychange', function () {
   if (document.hidden) {
     wasPlayingWhenHidden = !video.paused && !video.ended;
     cancelProbes();                       // no radio while the screen is off
+    flushApLog();                         // persist diagnostics before iOS suspends the page
     if (resumeTimer) { clearTimeout(resumeTimer); resumeTimer = null; }
     return;
   }
@@ -1458,6 +1486,7 @@ window.addEventListener('offline', function () {
   if (typeof apLog === 'function') apLog('net_offline');
   showOsd('⚠ ინტერნეტი გაითიშა');
 });
+window.addEventListener('pagehide', flushApLog);
 window.addEventListener('online', function () {
   if (typeof apLog === 'function') apLog('net_online');
   if (current < 0 || document.hidden) return;
@@ -1624,6 +1653,11 @@ if (chSearch) {
   chSearch.addEventListener('input', function () {
     searchQuery = chSearch.value.trim().toLowerCase();
     renderList();
+    if (searchProbeTimer) clearTimeout(searchProbeTimer);
+    searchProbeTimer = setTimeout(function () {
+      searchProbeTimer = null;
+      probeAll();   // status dots for the rows that just became visible
+    }, 450);
   });
 }
 $('#remoteBtn').addEventListener('click', function () { location.href = 'remote.html'; });
@@ -1665,6 +1699,7 @@ $('#reloadBtn').addEventListener('click', function () {
 if ($('#apDiagBtn')) {
   $('#apDiagBtn').addEventListener('click', function () {
     closeModal();
+    flushApLog();
     if (diagEl) diagEl.classList.add('open');
     renderDiag();
   });
@@ -1673,6 +1708,8 @@ if ($('#apDiagBtn')) {
   });
   $('#apDiagClear').addEventListener('click', function () {
     apLogBuf = [];
+    apLogDirty = false;
+    if (apLogFlushTimer) { clearTimeout(apLogFlushTimer); apLogFlushTimer = null; }
     try { localStorage.removeItem(AP_LOG_KEY); } catch (e) {}
     renderDiag();
   });

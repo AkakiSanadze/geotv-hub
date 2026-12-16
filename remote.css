@@ -64,6 +64,25 @@ button{font-family:inherit;cursor:pointer}
   .r-pad,.r-nav{max-width:460px}
   .r-key{font-size:34px}
 }
+/* phone landscape / short viewports: shrink chrome so the keypad stays tappable
+   (at 844x390 the default preview + header left ~13px per key) */
+@media (max-height:520px){
+  .r-head{padding:4px 12px;gap:8px}
+  .r-num{font-size:clamp(24px,7vh,40px)}
+  .r-name{font-size:14px}
+  .r-status{margin-top:1px}
+  .r-exit{width:34px;height:34px;font-size:15px}
+  .r-preview{height:clamp(64px,26vh,120px)}
+  .r-hint{height:16px;line-height:16px;font-size:11px}
+  .r-pad{gap:6px 8px;padding:4px 12px}
+  .r-nav{padding:0 12px 6px}
+  .r-navbtn{height:40px;font-size:18px}
+}
+/* very short landscape (<=340px): drop the preview so the keypad keeps real
+   touch targets (568x320: 26px → ~48px per key) */
+@media (max-height:340px){
+  .r-preview{display:none}
+}
 @media (prefers-reduced-motion:reduce){
   *{transition:none!important;animation:none!important}
 }

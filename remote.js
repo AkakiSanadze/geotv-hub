@@ -86,7 +86,7 @@
     var n = parseInt(buf, 10);
     buf = '';
     if (digitTimer) { clearTimeout(digitTimer); digitTimer = null; }
-    if (!GeoTvRemote.validChannel(n, state.count)) {
+    if (!GeoTvRemote.validChannel(n, state.count || 46)) {
       showHint('არხი ' + n + ' არ არსებობს');
       paint();
       return;
@@ -147,5 +147,10 @@
     if (k === 'ArrowUp') { e.preventDefault(); clearBuf(); send('prev'); return; }
     if (k === 'ArrowDown') { e.preventDefault(); clearBuf(); send('next'); return; }
   });
+  /* iOS Safari ignores user-scalable=no — kill pinch zoom like the player page does */
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (ev) {
+    document.addEventListener(ev, function (e) { e.preventDefault(); }, { passive: false });
+  });
+  document.addEventListener('dblclick', function (e) { e.preventDefault(); }, { passive: false });
   paint();
 })();
