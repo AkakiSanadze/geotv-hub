@@ -1631,17 +1631,19 @@ $('#fsBtn').addEventListener('click', toggleFullscreen);
 $('#muteBtn').addEventListener('click', toggleMute);
 $('#pipBtn').addEventListener('click', togglePiP);
 var embedApBtn = $('#embedApBtn');
+/* called synchronously from remote.html taps so WebKit keeps the user gesture */
+window.__gtvRemoteConnect = function () {
+  if (!(IS_WEBKIT && video.webkitShowPlaybackTargetPicker)) {
+    showOsd('AirPlay მხოლოდ Safari-შია');
+    return false;
+  }
+  ensureSound();
+  if (video.paused) tryPlay();
+  try { video.webkitShowPlaybackTargetPicker(); return true; }
+  catch (e) { showOsd('AirPlay: ჯერ დაიწყეთ დაკვრა'); return false; }
+};
 if (embedApBtn) {
-  embedApBtn.addEventListener('click', function () {
-    if (!(IS_WEBKIT && video.webkitShowPlaybackTargetPicker)) {
-      showOsd('AirPlay მხოლოდ Safari-შია');
-      return;
-    }
-    ensureSound();
-    if (video.paused) tryPlay();
-    try { video.webkitShowPlaybackTargetPicker(); }
-    catch (e) { showOsd('AirPlay: ჯერ დაიწყეთ დაკვრა'); }
-  });
+  embedApBtn.addEventListener('click', function () { window.__gtvRemoteConnect(); });
 }
 $('#reloadBtn').addEventListener('click', function () {
   if (current >= 0) play(current, 'select');

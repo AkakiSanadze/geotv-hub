@@ -13,6 +13,20 @@
   var buf = '';
   var digitTimer = null;
   var hintTimer = null;
+  var autoConnectTried = false;
+
+  /* first remote-control tap asks the embedded player to open the AirPlay
+     picker synchronously (same click stack = still a user gesture in WebKit) */
+  function maybeAutoConnect() {
+    if (autoConnectTried || state.airplay) return;
+    autoConnectTried = true;
+    if (!frame || !frame.contentWindow) return;
+    try {
+      if (typeof frame.contentWindow.__gtvRemoteConnect === 'function') {
+        frame.contentWindow.__gtvRemoteConnect();
+      }
+    } catch (e) {}
+  }
 
   function send(cmd, extra) {
     if (!frame || !frame.contentWindow) return;
@@ -95,14 +109,15 @@
     });
   }
   pad.addEventListener('click', function (e) {
+    maybeAutoConnect();
     var t = e.target;
     var d = t.closest ? t.closest('[data-d]') : null;
     if (d) { pressDigit(d.getAttribute('data-d')); return; }
     if (t.closest && t.closest('#rBack')) { clearBuf(); return; }
     if (t.closest && t.closest('#rOk')) { commit(); }
   });
-  document.getElementById('rPrev').addEventListener('click', function () { clearBuf(); send('prev'); });
-  document.getElementById('rNext').addEventListener('click', function () { clearBuf(); send('next'); });
+  document.getElementById('rPrev').addEventListener('click', function () { maybeAutoConnect(); clearBuf(); send('prev'); });
+  document.getElementById('rNext').addEventListener('click', function () { maybeAutoConnect(); clearBuf(); send('next'); });
   muteBtn.addEventListener('click', function () { send('toggleMute'); });
   document.addEventListener('keydown', function (e) {
     if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
