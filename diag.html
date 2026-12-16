@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ka">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GeoTV Silk დიაგნოსტიკა</title>
+<style>
+  body{background:#0b0b0f;color:#eee;font:16px/1.5 -apple-system,system-ui,sans-serif;margin:0;padding:16px}
+  h1{font-size:18px;margin:0 0 10px}
+  pre{white-space:pre-wrap;word-break:break-word;background:#15151c;border:1px solid #2a2a36;border-radius:10px;padding:12px;font-size:14px}
+  .ok{color:#4ade80}.bad{color:#f87171}
+</style>
+</head>
+<body>
+<h1>GeoTV Hub — Silk დიაგნოსტიკა</h1>
+<p>გვერდი ავტომატურად ამოწმებს Silk-ის API-ს. დაელოდე რამდენიმე წამს და გადაუღე სკრინშოტი.</p>
+<pre id="out">იწყება…</pre>
+<script>
+(function () {
+  var out = document.getElementById('out');
+  var lines = [];
+  function log(msg, cls) {
+    lines.push((cls ? '<span class="' + cls + '">' : '') + msg + (cls ? '</span>' : ''));
+    out.innerHTML = lines.join('\n');
+  }
+  log('UA: ' + navigator.userAgent);
+  log('origin: ' + location.origin + ' | protocol: ' + location.protocol);
+  log('onLine: ' + navigator.onLine);
+  var API = 'https://api-new.silkgo.ge/api/v1';
+  var token = null;
+  log('\n1) POST auth/token …');
+  fetch(API + '/auth/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ grant_type: 'client_implicit', client_id: 7 })
+  }).then(function (r) {
+    log('   HTTP ' + r.status, r.ok ? 'ok' : 'bad');
+    return r.text();
+  }).then(function (t) {
+    log('   body: ' + t.slice(0, 120));
+    try { token = JSON.parse(t).access_token; } catch (e) {}
+    if (!token) throw new Error('no access_token');
+    log('\n2) GET channel/chunk/rustavi2hqnew …');
+    return fetch(API + '/channel/chunk/rustavi2hqnew', { headers: { Authorization: 'Bearer ' + token } });
+  }).then(function (r) {
+    log('   HTTP ' + r.status, r.ok ? 'ok' : 'bad');
+    return r.text();
+  }).then(function (t) {
+    log('   body: ' + t.slice(0, 180));
+    var file = null;
+    try { file = JSON.parse(t).data.attributes.file; } catch (e) {}
+    if (!file) return;
+    log('\n3) fetch(mode:no-cors) signed itdc URL …');
+    return fetch(file, { mode: 'no-cors', cache: 'no-store' }).then(function () {
+      log('   OK (opaque response)', 'ok');
+      return new Promise(function (res) { setTimeout(res, 300); });
+    });
+  }).then(function () {
+    log('\n4) fetch /api/silk proxy …');
+    return fetch('/api/silk?slug=rustavi2hqnew').then(function (r) {
+      return r.text().then(function (t) {
+        log('   HTTP ' + r.status + ' ' + t.slice(0, 180), r.ok ? 'ok' : 'bad');
+      });
+    });
+  }).catch(function (e) {
+    log('\n✗ ERROR: ' + e.name + ': ' + e.message, 'bad');
+  });
+})();
+</script>
+</body>
+</html>
