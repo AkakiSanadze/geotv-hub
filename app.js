@@ -228,6 +228,42 @@ var statusSt = $('#statusSt');
 var chSearch = $('#chSearch');
 var searchQuery = '';
 
+var AP_LOG_KEY = 'geotv_ap_log_v1';
+var apLogBuf = [];
+try { apLogBuf = JSON.parse(localStorage.getItem(AP_LOG_KEY) || '[]') || []; } catch (e) { apLogBuf = []; }
+var diagEl = $('#apDiag');
+var diagLogEl = $('#apDiagLog');
+var bootAt = Date.now();
+function apLog(kind, extra) {
+  var rec = { t: Math.round((Date.now() - bootAt) / 100) / 10, k: kind };
+  if (video) {
+    rec.w = video.webkitCurrentPlaybackTargetIsWireless ? 1 : 0;
+    rec.fs = video.webkitDisplayingFullscreen ? 1 : 0;
+    rec.p = video.paused ? 1 : 0;
+    rec.rs = video.readyState;
+    rec.ct = Math.round(video.currentTime * 10) / 10;
+    rec.err = video.error ? (video.error.code || -1) : 0;
+    rec.r = nativeRetry;
+  }
+  rec.v = document.hidden ? 'h' : 'v';
+  rec.net = navigator.onLine ? 'on' : 'off';
+  if (extra) {
+    for (var k in extra) if (Object.prototype.hasOwnProperty.call(extra, k)) rec[k] = extra[k];
+  }
+  apLogBuf.push(rec);
+  if (apLogBuf.length > 150) apLogBuf.shift();
+  try { localStorage.setItem(AP_LOG_KEY, JSON.stringify(apLogBuf)); } catch (e) {}
+  if (diagEl && diagEl.classList.contains('open')) renderDiag();
+}
+function renderDiag() {
+  if (!diagLogEl) return;
+  diagLogEl.textContent = apLogBuf.map(function (r) {
+    return r.t + 's ' + r.k + ' w' + r.w + ' fs' + r.fs + ' p' + r.p + ' rs' + r.rs +
+      ' ct' + r.ct + ' e' + r.err + ' ' + r.v + ' ' + r.net + ' r' + r.r +
+      (r.m ? ' ' + r.m : '');
+  }).join('\n');
+}
+
 var hls = null;            // current hls.js instance
 var onLoadedData = null;   // native HLS loadeddata listener (cleaned on switch)
 var current = -1;          // index into store.channels
@@ -1520,6 +1556,24 @@ $('#pipBtn').addEventListener('click', togglePiP);
 $('#reloadBtn').addEventListener('click', function () {
   if (current >= 0) play(current, 'select');
 });
+if ($('#apDiagBtn')) {
+  $('#apDiagBtn').addEventListener('click', function () {
+    closeModal();
+    if (diagEl) diagEl.classList.add('open');
+    renderDiag();
+  });
+  $('#apDiagCopy').addEventListener('click', function () {
+    copyText((diagLogEl && diagLogEl.textContent) || '');
+  });
+  $('#apDiagClear').addEventListener('click', function () {
+    apLogBuf = [];
+    try { localStorage.removeItem(AP_LOG_KEY); } catch (e) {}
+    renderDiag();
+  });
+  $('#apDiagClose').addEventListener('click', function () {
+    if (diagEl) diagEl.classList.remove('open');
+  });
+}
 
 chlist.addEventListener('click', function (e) {
   var star = e.target.closest('.star');

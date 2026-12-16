@@ -195,6 +195,16 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-radius:4px;
 }
 .tip.show{opacity:1}
 
+/* ── AirPlay diagnostics overlay ───────────────────────── */
+#apDiagBtn{margin-right:auto}
+.diag{position:fixed;left:8px;right:8px;bottom:8px;max-height:48vh;background:#0e0e14;border:1px solid var(--accent);
+  border-radius:12px;z-index:80;display:none;flex-direction:column;gap:6px;padding:8px}
+.diag.open{display:flex}
+.diag-head{display:flex;align-items:center;gap:6px}
+.diag-head b{color:var(--accent);font-size:12px}
+.diag-log{margin:0;overflow:auto;font:11px/1.35 monospace;white-space:pre-wrap;color:var(--dim);
+  -webkit-user-select:text;user-select:text;text-align:left}
+
 /* ── responsive (iPhone/iPad portrait) — Concept A: player-top ── */
 @media (max-width:760px){
   /* video on top at full width, channel list fills ALL remaining space — no dead bands */

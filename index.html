@@ -80,6 +80,7 @@
     </div>
     <div class="mlist" id="mList"></div>
     <div class="foot">
+      <button class="btn" id="apDiagBtn" type="button" title="AirPlay დიაგნოსტიკა">AirPlay დიაგნ.</button>
       <button class="btn" id="closeModal">გაუქმება</button>
       <button class="btn primary" id="saveModal">შენახვა</button>
     </div>
@@ -87,6 +88,17 @@
 </div>
 
 <div class="tip" id="tip"></div>
+
+<div class="diag" id="apDiag" role="dialog" aria-label="AirPlay დიაგნოსტიკა">
+  <div class="diag-head">
+    <b>AirPlay log</b>
+    <span class="spacer"></span>
+    <button class="btn" id="apDiagCopy" type="button">📋 კოპირება</button>
+    <button class="btn" id="apDiagClear" type="button">გასუფთავება</button>
+    <button class="btn" id="apDiagClose" type="button">✕</button>
+  </div>
+  <pre class="diag-log" id="apDiagLog"></pre>
+</div>
 
 <!-- hls.js loads async (non-blocking) via app.js ensureHls(); a static tag here would delay DOMContentLoaded past the 300ms budget on slow networks -->
 <script src="airplay-policy.js"></script>
