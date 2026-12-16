@@ -271,6 +271,7 @@ var urlIndex = 0;          // which fallback candidate is in use
 var probeTimers = {};
 var digitBuf = '';
 var digitTimer = null;
+var statusState = '';      // 'on' | 'off' | 'connecting' | '' — mirrored to remote.html
 var switchToken = 0;       // guards async loads against rapid switching
 var autoMuted = false;     // muted by the autoplay fallback, not by the user
 var loadRun = 0;           // guards the url-preflight chain against stale callbacks
@@ -292,6 +293,53 @@ function nativeHLS() {
 var IS_NATIVE = nativeHLS();
 var IS_WEBKIT = !!(window.WebKitPlaybackTargetAvailabilityEvent ||
                     (video && video.webkitShowPlaybackTargetPicker));
+
+/* ── remote.html embed bridge ────────────────────────────────────────── */
+/* index.html?embed=1 inside remote.html's iframe: hide chrome, post state
+   to the parent page, accept channel commands from it. */
+var EMBEDDED = window.parent !== window && location.search.indexOf('embed=1') !== -1;
+if (EMBEDDED && document.body) document.body.classList.add('embed');
+function postParent(msg) {
+  if (!EMBEDDED || !window.parent) return;
+  try { window.parent.postMessage(msg, '*'); } catch (e) {}
+}
+function postState() {
+  if (!EMBEDDED) return;
+  var ch = current >= 0 ? store.channels[current] : null;
+  postParent({
+    src: 'geotv-remote', evt: 'state',
+    state: {
+      current: current >= 0 ? current + 1 : 0,
+      name: ch ? ch.name : '',
+      count: store.channels.length,
+      muted: !!(video && (video.muted || video.volume === 0)),
+      status: statusState,
+      airplay: !!(video && video.webkitCurrentPlaybackTargetIsWireless)
+    }
+  });
+}
+window.addEventListener('message', function (e) {
+  if (!EMBEDDED) return;
+  if (location.origin !== 'null' && e.origin !== location.origin) return;
+  if (e.source !== window.parent) return;
+  var d = e.data;
+  if (!d || d.src !== 'geotv-remote' || typeof d.cmd !== 'string') return;
+  if (d.cmd === 'play') {
+    var n = parseInt(d.n, 10);
+    if (GeoTvRemote.validChannel(n, store.channels.length)) play(n - 1, 'remote');
+    else showOsd('არხი ' + d.n + ' არ არსებობს');
+  } else if (d.cmd === 'next') {
+    nextChannel(1);
+  } else if (d.cmd === 'prev') {
+    nextChannel(-1);
+  } else if (d.cmd === 'toggleMute') {
+    toggleMute();
+  } else if (d.cmd === 'reload') {
+    if (current >= 0) play(current, 'remote-reload');
+  } else if (d.cmd === 'getState') {
+    postState();
+  }
+});
 
 /* ── hls.js loader (CDN with fallback) ──────────────────────────────── */
 var HLS_CDNS = [
@@ -387,6 +435,12 @@ function play(idx, why) {
   centerMsg.innerHTML = '<div class="spin"></div><div>დაკავშირება… ' +
     escapeHtml(store.channels[idx].name) + '</div>';
   showOsd((idx + 1) + ' · ' + store.channels[idx].name);
+  if (IS_NATIVE && isAirplaying()) {
+    /* keep the AVPlayer item + AirPlay route alive: assign a new src in place */
+    stopLoad();
+    softReloadNative(idx, token, why || 'select');
+    return;
+  }
   loadUrl(idx, token, why || 'select');
 }
 
@@ -776,6 +830,7 @@ function showCenter(html) {
   centerMsg.innerHTML = '<div style="font-size:30px">📡</div><div>' + html + '</div>';
 }
 function updateStatusUI(state) {
+  statusState = state || '';
   if (current >= 0) {
     if (state === 'on') {
       badgeDead.style.display = 'none';
@@ -796,6 +851,7 @@ function updateStatusUI(state) {
     statusSt.title = u;
   }
   if (current >= 0) renderDot(current);
+  postState();
 }
 
 /* ── OSD ─────────────────────────────────────────────────────────────── */
@@ -805,6 +861,7 @@ function showOsd(text, ms) {
   osd.classList.add('show');
   if (osdTimer) clearTimeout(osdTimer);
   osdTimer = setTimeout(function () { osd.classList.remove('show'); }, ms || 2200);
+  if (EMBEDDED) postParent({ src: 'geotv-remote', evt: 'osd', text: text, ms: ms || 2200 });
 }
 
 /* ── channel list rendering ──────────────────────────────────────────── */
@@ -973,6 +1030,7 @@ function isAirplaying() {
    The old version fetched 46 manifests every 2 minutes forever — constant
    radio wakeups for status dots nobody was looking at. */
 function probeAll(force) {
+  if (EMBEDDED) return;
   if (!force && (document.hidden || isAirplaying())) return;
   cancelProbes();                    // abort in-flight probes from the previous run
   lastProbeAt = Date.now();
@@ -1082,6 +1140,7 @@ function syncMuteBtn() {
   var isMuted = video.muted || video.volume === 0;
   btn.textContent = isMuted ? '🔇' : '🔊';
   btn.setAttribute('aria-pressed', isMuted ? 'true' : 'false');
+  postState();
 }
 function syncCollapseBtn() {
   var btn = $('#collapseBtn');
@@ -1231,6 +1290,7 @@ var apHint = null;
 function setAirplayMode(on) {
   document.body.classList.toggle('airplay', on);
   if (airplayBtn) airplayBtn.classList.toggle('on', on);
+  postState();
 }
 function hideAirplayHint() {
   if (apHint && apHint.parentNode) apHint.parentNode.removeChild(apHint);
@@ -1238,7 +1298,7 @@ function hideAirplayHint() {
 }
 function showAirplayHint(mode) {
   mode = mode || 'fullscreen';
-  if (!IS_NATIVE) return;
+  if (!IS_NATIVE || EMBEDDED) return;
   if (mode === 'fullscreen') {
     if (apHint || airplayFsBlocked) return;
     if (video.webkitDisplayingFullscreen) return;
@@ -1569,6 +1629,19 @@ if (chSearch) {
 $('#fsBtn').addEventListener('click', toggleFullscreen);
 $('#muteBtn').addEventListener('click', toggleMute);
 $('#pipBtn').addEventListener('click', togglePiP);
+var embedApBtn = $('#embedApBtn');
+if (embedApBtn) {
+  embedApBtn.addEventListener('click', function () {
+    if (!(IS_WEBKIT && video.webkitShowPlaybackTargetPicker)) {
+      showOsd('AirPlay მხოლოდ Safari-შია');
+      return;
+    }
+    ensureSound();
+    if (video.paused) tryPlay();
+    try { video.webkitShowPlaybackTargetPicker(); }
+    catch (e) { showOsd('AirPlay: ჯერ დაიწყეთ დაკვრა'); }
+  });
+}
 $('#reloadBtn').addEventListener('click', function () {
   if (current >= 0) play(current, 'select');
 });
@@ -1647,7 +1720,7 @@ function boot() {
   window.setInterval(function () { probeAll(false); }, 300000);
   /* one-time icon legend — header glyphs are not self-explanatory on touch */
   try {
-    if (!localStorage.getItem('gtv_intro_v1')) {
+    if (!EMBEDDED && !localStorage.getItem('gtv_intro_v1')) {
       localStorage.setItem('gtv_intro_v1', '1');
       setTimeout(function () {
         showOsd('☰/◀ არხების პანელი · ⛶ სრული ეკრანი · 🔊 ხმა · 📡 AirPlay', 4200);
