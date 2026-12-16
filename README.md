@@ -34,6 +34,25 @@ Vanilla HTML/CSS/JS — იხსნება პირდაპირ **index.h
 - არხის URL-ების სიაში `silk:slug` პრეფიქსი ნიშნავს Silk-ის წყაროს (Settings-იდანაც ჩანს/ირედაქტირება)
 - რუსთავი 2-ს, TV პირველს და Euronews Georgia-ს დამატებით VLC-ბმული აქვს
 
+## iOS 15 / ძველი iPad — Silk არხები (რუსთავი 2, GDS, ...)
+
+2026 წლის 1 დეკემბრიდან `api-new.silkgo.ge`-ის სერტიფიკატი DigiCert-ის ახალ ფესვზეა
+(`DigiCert TLS RSA4096 Root G5`), რომელიც iOS 15-ის trust store-ში არ არის —
+Safari-ში მოთხოვნა ვარდება (`TypeError: Load failed`) და Silk-ზე დამოკიდებული
+არხები offline-ად ჩანს (პირდაპირი HLS არხები მუშაობს).
+
+გამოსავალი iPad-ზე (ერთხელ):
+1. Safari-ში გახსენით `https://geotvhub.vercel.app/digicert-g5.mobileconfig` → Allow.
+2. Settings → **Profile Downloaded** → Install (პაროლი) → Install → Agree.
+3. Settings → General → About → **Certificate Trust Settings** → ჩართეთ
+   `DigiCert TLS RSA4096 Root G5` (Full Trust).
+4. გახსენით `geotvhub.vercel.app` ხელახლა — რუსთავი 2 და დანარჩენი Silk არხები მწვანეა.
+
+პროფილი მხოლოდ ამ ოფიციალურ DigiCert ფესვს ამატებს (SHA-256
+`371A00DC0533B3721A7EEB40E8419E70799D2B0A0F2C1D80693165F7CEC4AD75`); ახალ iPhone/iPad-ებზე
+ის უკვე ჩაშენებულია. წაშლა: Settings → General → Profiles. Vercel-ის/სერვერის
+პროქსი არ გამოდგება — Silk უცხოურ IP-ს (მაგ. Frankfurt) `403 Not allowed to watch channel`-ს აბრუნებს.
+
 ## https (Vercel) vs file://
 - **https-ზე** (`geotvhub.vercel.app`) ყველა აქტიური არხი მუშაობს HTTPS-ით ან Silk-ის ხელმოწერილი HTTPS სტრიმით; `http://` სარეზერვო ბმულები ავტომატურად გამოტოვდება mixed-content-ის გამო.
 - **file://-ზე** დამატებითი `http://` სარეზერვო ბმულებიც ხელმისაწვდომია (მაგ. GDS-ის ლოკალური სარეზერვო).
