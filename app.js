@@ -549,6 +549,40 @@ function softReloadNative(idx, token, why) {
   }
 }
 
+var nativeWatchTimer = null;
+function nativeWatchTick() {
+  if (!IS_NATIVE || current < 0 || document.hidden) return;
+  if (video.error) {
+    nativeFail(current, switchToken, 'watchdog', 'error');
+    return;
+  }
+  if (video.paused || video.ended) {
+    nativeStuckSec = 0;
+    nativeLastTime = video.currentTime;
+    return;
+  }
+  var t = video.currentTime;
+  if (t > nativeLastTime + 0.2) nativeStuckSec = 0;
+  else nativeStuckSec += 4;
+  nativeLastTime = t;
+  var decision = GeoTVAirplay.recoveryDecision({
+    hidden: document.hidden,
+    airplay: isAirplaying(),
+    paused: false,
+    readyState: video.readyState,
+    error: 0,
+    stuckSec: nativeStuckSec
+  });
+  if (decision === 'soft_reload') {
+    nativeStuckSec = 0;
+    nativeFail(current, switchToken, 'watchdog', 'stall');
+  }
+}
+function startNativeWatch() {
+  if (nativeWatchTimer || !IS_NATIVE) return;
+  nativeWatchTimer = setInterval(nativeWatchTick, 4000);
+}
+
 function startPlayer(idx, url, token, why, cand) {
   if (IS_NATIVE) {
     // Safari / iOS: native HLS → best for AirPlay. Soft reloads keep this element alive.
@@ -1437,6 +1471,7 @@ function boot() {
   var start = Math.min(Math.max(store.lastChannel || 0, 0), store.channels.length - 1);
   play(start, 'boot');
   probeAll(true);
+  startNativeWatch();
   /* 5 min (was 2) and only while visible & not AirPlaying — see probeAll */
   window.setInterval(function () { probeAll(false); }, 300000);
   /* one-time icon legend — header glyphs are not self-explanatory on touch */
