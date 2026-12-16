@@ -375,6 +375,7 @@ function play(idx, why) {
   urlIndex = 0;
   resetNativeState();
   store.lastChannel = idx;
+  if (typeof apLog === 'function') apLog('play', { m: store.channels[idx].name });
   saveState();
   if (digitTimer) { clearTimeout(digitTimer); digitTimer = null; digitBuf = ''; }
   updateActive();
@@ -577,6 +578,7 @@ function softReloadNative(idx, token, why) {
     tryPlay();
   }
   if (isSilk(cand)) {
+    if (typeof apLog === 'function') apLog('soft_reload', { m: why || '' });
     resolveSilkTimed(cand.slice(5), 8000).then(function (u) {
       if (token !== switchToken) return;
       apply(u);
@@ -632,6 +634,7 @@ function startPlayer(idx, url, token, why, cand) {
     nativeRetry = 0;
     nativeStuckSec = 0;
     nativeLastTime = 0;
+    if (typeof apLog === 'function') apLog('native_start', { m: why || '' });
     video.src = url;
     tryPlay();
     video.onerror = function () {
@@ -1169,6 +1172,7 @@ function openAirplayPicker(x, y) {
       }
     }, 450);
     try {
+      if (typeof apLog === 'function') apLog('fs_enter');
       video.webkitEnterFullscreen();
       showOsd('აირჩიეთ Apple TV პლეერის კონტროლებში — ჩაკეტვისასაც გაგრძელდება');
     } catch (err) {
@@ -1275,6 +1279,7 @@ video.addEventListener('webkitcurrentplaybacktargetiswirelesschanged', function 
   if (airplayDisconnectTimer) clearTimeout(airplayDisconnectTimer);
   airplayDisconnectTimer = setTimeout(function () {
     airplayDisconnectTimer = null;
+    if (typeof apLog === 'function') apLog('route_disconnect_timer');
     if (video.webkitCurrentPlaybackTargetIsWireless) return; // route came back
     airplayWasWireless = false;
     setAirplayMode(false);
@@ -1638,6 +1643,14 @@ function boot() {
       }, 1600);
     }
   } catch (e) {}
+  ['error', 'stalled', 'waiting', 'playing', 'pause', 'loadeddata', 'emptied', 'ended', 'abort'].forEach(function (ev) {
+    video.addEventListener(ev, function () { apLog('v:' + ev); });
+  });
+  video.addEventListener('webkitbeginfullscreen', function () { apLog('fs_begin_evt'); });
+  window.setInterval(function () {
+    if (!document.hidden && (isAirplaying() || (diagEl && diagEl.classList.contains('open')))) apLog('hb');
+  }, 5000);
+  apLog('boot');
 }
 window.__geotv_ready = false;
 try { boot(); window.__geotv_ready = true; } catch (e) {
