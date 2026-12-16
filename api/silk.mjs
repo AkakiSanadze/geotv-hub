@@ -55,7 +55,8 @@ export default async function handler(req, res) {
     let r = await chunk(slug, await getToken(false));
     if (r.status === 401 || r.status === 403) r = await chunk(slug, await getToken(true));
     if (!r.ok) {
-      res.status(502).json({ error: 'upstream ' + r.status });
+      const body = await r.text().catch(() => '');
+      res.status(502).json({ error: 'upstream ' + r.status, body: body.slice(0, 300) });
       return;
     }
     const j = await r.json();
