@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ka">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>GeoTV Hub — პულტი</title>
+<meta name="theme-color" content="#0b0b0f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="remote.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="r-head">
+    <div class="r-now">
+      <div class="r-num" id="rNum">—</div>
+      <div class="r-info">
+        <div class="r-name" id="rName">დაკავშირება…</div>
+        <div class="r-status" id="rStatus"></div>
+      </div>
+    </div>
+    <a class="r-exit" href="index.html" title="პლეერის გვერდი" aria-label="პლეერის გვერდი">⛶</a>
+  </header>
+
+  <div class="r-preview">
+    <iframe id="playerFrame" src="index.html?embed=1" title="GeoTV Hub პლეერი"
+            allow="autoplay; fullscreen" allowfullscreen webkitallowfullscreen></iframe>
+  </div>
+
+  <div class="r-hint" id="rHint" role="status"></div>
+
+  <div class="r-pad" id="rPad">
+    <button class="r-key" type="button" data-d="1">1</button>
+    <button class="r-key" type="button" data-d="2">2</button>
+    <button class="r-key" type="button" data-d="3">3</button>
+    <button class="r-key" type="button" data-d="4">4</button>
+    <button class="r-key" type="button" data-d="5">5</button>
+    <button class="r-key" type="button" data-d="6">6</button>
+    <button class="r-key" type="button" data-d="7">7</button>
+    <button class="r-key" type="button" data-d="8">8</button>
+    <button class="r-key" type="button" data-d="9">9</button>
+    <button class="r-key r-fn" type="button" id="rBack" aria-label="გასუფთავება">⌫</button>
+    <button class="r-key" type="button" data-d="0">0</button>
+    <button class="r-key r-ok" type="button" id="rOk" aria-label="დადასტურება">OK</button>
+  </div>
+
+  <div class="r-nav">
+    <button class="r-navbtn" type="button" id="rPrev" aria-label="წინა არხი">◀</button>
+    <button class="r-navbtn" type="button" id="rMute" aria-label="ხმა" aria-pressed="false">🔊</button>
+    <button class="r-navbtn" type="button" id="rNext" aria-label="შემდეგი არხი">▶</button>
+  </div>
+</div>
+<script src="remote-policy.js"></script>
+<script src="remote.js"></script>
+</body>
+</html>
