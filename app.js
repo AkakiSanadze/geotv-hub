@@ -1099,26 +1099,55 @@ function showTip(text, x, y) {
   if (tipTimer) clearTimeout(tipTimer);
   tipTimer = setTimeout(function () { tip.classList.remove('show'); }, 2600);
 }
+function openAirplayPicker(x, y) {
+  if (!(IS_WEBKIT && video.webkitShowPlaybackTargetPicker)) {
+    showTip('AirPlay-სთვის გახსენით Safari-ში ან გამოიყენეთ ეკრანის გაზიარება', typeof x === 'number' ? x : 0, typeof y === 'number' ? y : 0);
+    return;
+  }
+  if (video.paused) tryPlay();
+  ensureSound();
+  var pickerDone = false;
+  function showPicker() {
+    if (pickerDone) return;
+    pickerDone = true;
+    if (typeof apLog === 'function') apLog('picker_call');
+    try { video.webkitShowPlaybackTargetPicker(); }
+    catch (err) { if (typeof x === 'number') showTip('AirPlay: ჯერ დაიწყეთ დაკვრა', x, y); }
+  }
+  if (IS_NATIVE && video.webkitEnterFullscreen && !video.webkitDisplayingFullscreen) {
+    var began = false;
+    function onBegin() {
+      if (began) return;
+      began = true;
+      video.removeEventListener('webkitbeginfullscreen', onBegin);
+      clearTimeout(fallback);
+      if (typeof apLog === 'function') apLog('fs_begin');
+      showPicker();
+    }
+    video.addEventListener('webkitbeginfullscreen', onBegin);
+    var fallback = setTimeout(function () {
+      video.removeEventListener('webkitbeginfullscreen', onBegin);
+      if (!began) {
+        if (typeof apLog === 'function') apLog('picker_fallback');
+        showPicker();
+      }
+    }, 450);
+    try {
+      video.webkitEnterFullscreen();
+      showOsd('აირჩიეთ Apple TV პლეერის კონტროლებში — ჩაკეტვისასაც გაგრძელდება');
+    } catch (err) {
+      clearTimeout(fallback);
+      video.removeEventListener('webkitbeginfullscreen', onBegin);
+      showPicker();
+    }
+  } else {
+    showPicker();
+  }
+}
 if (airplayBtn) {
   airplayBtn.addEventListener('click', function (e) {
-    if (IS_WEBKIT && video.webkitShowPlaybackTargetPicker) {
-      // iOS refuses the route picker while the element is paused and a muted
-      // element AirPlays silence (or refuses the route) — start audible playback.
-      if (video.paused) tryPlay();
-      ensureSound();
-      // This tap is a user gesture — the ONLY context where webkitEnterFullscreen
-      // is allowed. Enter the native fullscreen player FIRST (its AVPlayer keeps
-      // playing through a screen lock), then open the AirPlay picker from inside it.
-      var entered = false;
-      if (IS_NATIVE && video.webkitEnterFullscreen && !video.webkitDisplayingFullscreen) {
-        try { video.webkitEnterFullscreen(); entered = true; } catch (err) {}
-      }
-      try { video.webkitShowPlaybackTargetPicker(); }
-      catch (err) { showTip('AirPlay: ჯერ დაიწყეთ დაკვრა', e.clientX, e.clientY); }
-      if (entered) showOsd('აირჩიეთ Apple TV პლეერის კონტროლებში — ჩაკეტვისასაც გაგრძელდება');
-    } else {
-      showTip('AirPlay-სთვის გახსენით Safari-ში ან გამოიყენეთ ეკრანის გაზიარება', e.clientX, e.clientY);
-    }
+    if (typeof apLog === 'function') apLog('ap_tap');
+    openAirplayPicker(e.clientX, e.clientY);
   });
   video.addEventListener('webkitplaybacktargetavailabilitychanged', function (e) {
     var avail = e.availability === 'available';
@@ -1126,6 +1155,7 @@ if (airplayBtn) {
     // a route-less button that still looks clickable is the "it doesn't work" bug
     airplayBtn.disabled = !avail;
     airplayBtn.title = avail ? 'AirPlay' : 'AirPlay მოწყობილობა ვერ მოიძებნა (Safari / iOS)';
+    if (typeof apLog === 'function') apLog('availability', { m: avail ? 'available' : 'unavailable' });
   });
 }
 
