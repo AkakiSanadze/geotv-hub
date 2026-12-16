@@ -4,20 +4,18 @@
   --live:#39d98a; --dead:#e05c5c; --radius:14px;
   --fs-s:12px; --fs-m:14px; --fs-l:20px;
 }
-*{margin:0;padding:0;box-sizing:border-box}
+*{margin:0;padding:0;box-sizing:border-box;touch-action:manipulation} /* no double-tap zoom on any element */
 html,body{height:100%}
-html{touch-action:manipulation;-webkit-text-size-adjust:100%}
+html{-webkit-text-size-adjust:100%}
 body{
   background:var(--bg);color:var(--text);
   font-family:"Noto Sans Georgian","Sylfaen","Segoe UI",sans-serif;
   display:flex;flex-direction:column;overflow:hidden;
   -webkit-user-select:none;user-select:none;
-  touch-action:manipulation;
   -webkit-tap-highlight-color:transparent;
   -webkit-touch-callout:none;
   overscroll-behavior-y:none;
 }
-*{touch-action:manipulation} /* every tappable/scrollable surface: no double-tap zoom */
 button{font-family:inherit}
 
 /* ── header ─────────────────────────────── */
@@ -88,7 +86,7 @@ body.airplay .stage{background:#0b0b0f}
 .badge-dead{
   position:absolute;top:12px;left:12px;background:rgba(224,92,92,.9);color:#fff;
   font-size:11px;font-weight:700;padding:3px 10px;border-radius:4px;letter-spacing:1px;
-  display:none;z-index:4;
+  display:none;z-index:4;pointer-events:none;
 }
 .center-msg{
   position:absolute;inset:0;display:flex;flex-direction:column;gap:12px;
@@ -215,6 +213,7 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-radius:4px;
   /* compact header: settings as icon, tighter gaps */
   header{gap:5px;padding:8px 10px;padding-top:calc(8px + env(safe-area-inset-top))}
   .logo{font-size:15px}
+  .sub{display:none} /* tagline shrinks to a few clipped chars next to 6 buttons */
   .btn{padding:9px 9px;font-size:13px}
   .btn.icon{padding:8px 9px;font-size:15px}
   #settingsBtn{font-size:0;padding:8px 9px}
@@ -229,15 +228,15 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-radius:4px;
   .ch-edit{padding:10px 6px;font-size:16px}
   .searchbar{padding:8px 12px 4px}
   .searchbar input{font-size:16px} /* ≥16px prevents iOS focus auto-zoom */
+  .modal input[type=text], .mrow input, .vlcbox{font-size:16px} /* same iOS focus-zoom guard */
   .chlist{padding-bottom:calc(8px + env(safe-area-inset-bottom))}
   .filterbar{padding:10px 12px 2px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
   .filterbar::-webkit-scrollbar{display:none}
   .fbtn{padding:8px 12px;font-size:13px}
   footer{display:none} /* kbd hints are desktop-only */
   /* native player controls sit at the video's bottom edge — move our status chip
-     to the top so "connecting…" never covers the timeline/mute row */
-  /* keep the right-hand corner of the video top edge free for the native
-     expand/fullscreen button; the name truncates with an ellipsis instead */
+     to the top so "connecting…" never covers the timeline/mute row; keep the
+     right-hand corner free for the native expand button (name ellipsizes) */
   .statusbar{top:12px;bottom:auto;max-width:calc(100% - 96px)}
   .badge-dead{top:58px}
   /* native controls own the video's bottom edge — keep the hint off them */

@@ -57,7 +57,6 @@ var DEFAULT_CHANNELS = [
   { name: 'TV მონიტორინგი', urls: ['silk:tvmonitoring'] },
   { name: 'არტარეა', urls: ['silk:artarea'] },
   { name: 'Music Box', urls: ['silk:musicbox'] },
-  { name: 'დარდიმანდი', urls: ['silk:musictv'] },
   { name: 'აფხაზეთის ხმა', urls: ['silk:abkhaz'] },
   { name: 'ბასტი ბუბუ', urls: ['silk:bbb'] },
   { name: 'ენკიბენკი', urls: ['silk:enkibenki'] },
@@ -85,7 +84,7 @@ var CAT_MAP = {
   'TV 24': 'ახალი ამბები', 'ობიექტივი': 'ახალი ამბები', 'TV მონიტორინგი': 'ახალი ამბები',
   'არტარეა': 'ახალი ამბები', 'კავკასია (Kavkasia)': 'ახალი ამბები', 'ჯორჯიან თაიმსი': 'ახალი ამბები',
   'სილქ უნივერსალი': 'სპორტი', 'TV 25': 'სპორტი', 'O2 TV': 'სპორტი', 'ჭადრაკი TV': 'სპორტი',
-  'Ertsoni (Ertsulovneba)': 'თემატური', 'BMG TV': 'ახალი ამბები', 'Music Box': 'მუსიკა', 'დარდიმანდი': 'მუსიკა', 'სტერეო +': 'მუსიკა',
+  'Ertsoni (Ertsulovneba)': 'თემატური', 'BMG TV': 'ახალი ამბები', 'Music Box': 'მუსიკა', 'სტერეო +': 'მუსიკა',
   'ბასტი ბუბუ': 'ბავშვები', 'ენკიბენკი': 'ბავშვები',
   'GDS TV': 'გასართობი', 'POSTV': 'გასართობი', 'გირჩი TV': 'ახალი ამბები', 'კომედი არხი': 'გასართობი',
   'მარაო': 'გასართობი', 'ილონი TV': 'გასართობი', 'სტარვიზია': 'გასართობი', 'პულსი TV': 'თემატური', 'აგრო TV': 'თემატური'
@@ -109,6 +108,7 @@ DEFAULT_CHANNELS.forEach(function (c) { c.cat = CAT_MAP[c.name] || 'გასა
 })();
 
 var LS_KEY = 'geotv_hub_v1';
+var STORE_VERSION = 8;
 var store = loadState();
 
 function loadState() {
@@ -127,13 +127,25 @@ function loadState() {
     favorites: [],
     collapsed: false,
     filter: 'all',
-    version: 7
+    version: STORE_VERSION
   };
   return fresh;
 }
-/* v3/v4/v5 migration: keep user's channels/edits, inject silk sources + new default channels */
+/* drop default channels by name and remap favorites/lastChannel by name (never index) */
+function dropChannels(s, dead) {
+  var lastIdx = Math.min(Math.max(s.lastChannel || 0, 0), s.channels.length - 1);
+  var lastName = s.channels[lastIdx] ? s.channels[lastIdx].name : '';
+  if (!Array.isArray(s.favorites)) s.favorites = [];
+  var favNames = s.favorites.map(function (f) { return s.channels[f] && s.channels[f].name; });
+  s.channels = s.channels.filter(function (c) { return dead.indexOf(c.name) === -1; });
+  s.favorites = [];
+  s.channels.forEach(function (c, i) { if (favNames.indexOf(c.name) !== -1) s.favorites.push(i); });
+  var ni = s.channels.findIndex(function (c) { return c.name === lastName; });
+  s.lastChannel = ni === -1 ? 0 : ni;
+}
+/* keep user's channels/edits, inject silk sources + new default channels, prune dead defaults */
 function migrate(s) {
-  if (s.version >= 7) return s;
+  if (s.version >= STORE_VERSION) return s;
   var prevVer = s.version || 0;
   var have = {};
   s.channels.forEach(function (c) { have[c.name] = true; });
@@ -165,29 +177,25 @@ function migrate(s) {
   });
   if (prevVer < 5) {
     /* v5: drop permanently dead / browser-unplayable defaults (Mtavari 404, Setanta+/3
-       http-only → mixed-content, Apsua no-CORS); favorites + lastChannel remap by name */
-    var dead = ['მთავარი არხი (Mtavari)', 'Setanta Sports+ Georgia', 'Setanta Sports 3', 'Apsua TV'];
-    var lastIdx = Math.min(Math.max(s.lastChannel || 0, 0), s.channels.length - 1);
-    var lastName = s.channels[lastIdx] ? s.channels[lastIdx].name : '';
-    var favNames = (s.favorites || []).map(function (f) { return s.channels[f] && s.channels[f].name; });
-    s.channels = s.channels.filter(function (c) { return dead.indexOf(c.name) === -1; });
-    s.favorites = [];
-    s.channels.forEach(function (c, i) { if (favNames.indexOf(c.name) !== -1) s.favorites.push(i); });
-    var ni = s.channels.findIndex(function (c) { return c.name === lastName; });
-    s.lastChannel = ni === -1 ? 0 : ni;
+       http-only → mixed-content, Apsua no-CORS) */
+    dropChannels(s, ['მთავარი არხი (Mtavari)', 'Setanta Sports+ Georgia', 'Setanta Sports 3', 'Apsua TV']);
   }
-  /* v6→v7: rubric cats are re-derived from CAT_MAP every migration (categories are
+  if (prevVer < 8) {
+    /* v8: დარდიმანდი (silk:musictv) has answered 404 since 2026-12 — prune the dead default */
+    dropChannels(s, ['დარდიმანდი']);
+  }
+  /* rubric cats are re-derived from CAT_MAP every migration (categories are
      app-owned, user edits don't touch them) */
   s.channels.forEach(function (c) { if (CAT_MAP[c.name]) c.cat = CAT_MAP[c.name]; });
   if (s.filter !== 'all' && s.filter !== 'fav' && CATS.indexOf(s.filter) === -1) s.filter = 'all';
-  s.version = 7;
+  s.version = STORE_VERSION;
   return s;
 }
 function deepCopy(a) { return JSON.parse(JSON.stringify(a)); }
 function saveState() {
   try { localStorage.setItem(LS_KEY, JSON.stringify(plainStore())); } catch (e) {}
 }
-/* strip runtime-only fields (_status, note stays) before persisting */
+/* strip runtime-only fields (_status, _probedAt) before persisting; note stays */
 function plainStore() {
   return {
     channels: store.channels.map(function (c) {
@@ -203,7 +211,7 @@ function plainStore() {
     favorites: store.favorites,
     collapsed: store.collapsed,
     filter: store.filter,
-    version: 7
+    version: STORE_VERSION
   };
 }
 
@@ -230,6 +238,8 @@ var digitTimer = null;
 var switchToken = 0;       // guards async loads against rapid switching
 var silkRetriedFor = '';   // source already re-resolved once for expiry (guards loops)
 var autoMuted = false;     // muted by the autoplay fallback, not by the user
+var loadRun = 0;           // guards the url-preflight chain against stale callbacks
+var loadAbort = null;      // aborts the in-flight preflight fetches on switch
 
 /* ── capabilities ────────────────────────────────────────────────────── */
 function nativeHLS() {
@@ -314,7 +324,7 @@ function tryPlay() {
       video.muted = true;
       var p2 = video.play();
       if (p2 && p2.catch) p2.catch(function () {});
-      showOsd('🔇 ავტოპლეი ხმაგარეშედ — დააჭირეთ 🔊 ღილაკს ხმის ჩასართავად');
+      showOsd('🔇 ავტოპლეი უხმოდ — დააჭირეთ 🔊 ხმის ჩასართავად');
     });
   }
 }
@@ -391,30 +401,60 @@ function resolveSilk(slug, signal) {
     });
 }
 
+function stopLoad() {
+  loadRun++;
+  if (loadAbort) {
+    try { loadAbort.abort(); } catch (e) {}
+    loadAbort = null;
+  }
+}
 function loadUrl(idx, token, why) {
   destroyHls();
   if (token !== switchToken) return; // user already switched elsewhere
+  stopLoad();                        // cancel the previous channel's preflight chain
+  var run = loadRun;
   var ch = store.channels[idx];
   // preflight chain: start at urlIndex, skip unreachable hosts in ~6s each;
-  // 'silk:' candidates are resolved to a fresh signed HLS URL first
+  // 'silk:' candidates are resolved to a fresh signed HLS URL first. Each
+  // candidate gets an AbortController + a hard timeout so a stalled Silk API
+  // cannot freeze the whole switch; a newer loadUrl aborts this chain.
   function chain(i) {
-    if (token !== switchToken) return;
-    if (!ch || i >= ch.urls.length) { tryFallback(idx, token, 'exhausted'); return; }
+    if (token !== switchToken || run !== loadRun) return;
+    if (!ch || !ch.urls || i >= ch.urls.length) { tryFallback(idx, token, 'exhausted'); return; }
     urlIndex = i;
     var cand = ch.urls[i];
     if (location.protocol === 'https:' && cand.indexOf('http://') === 0) {
       chain(i + 1);
       return;
     }
-    var p = isSilk(cand) ? resolveSilk(cand.slice(5))
-      .then(function (u) { return probeReachable(u, 6000).then(function (ok) { return ok ? u : false; }); })
-      .catch(function () { return false; })
-      : probeReachable(cand, 6000).then(function (ok) { return ok ? cand : false; });
-    p.then(function (realUrl) {
-      if (token !== switchToken) return;
-      if (realUrl) startPlayer(idx, realUrl, token, why, cand);
-      else chain(i + 1);
-    });
+    var ctl = ('AbortController' in window) ? new AbortController() : null;
+    var sig = ctl ? ctl.signal : undefined;
+    loadAbort = ctl;                 // stopLoad() aborts the in-flight candidate
+    var settled = false;
+    var timer = setTimeout(function () {
+      if (settled) return;
+      settled = true;
+      if (ctl) { try { ctl.abort(); } catch (e) {} }
+      chain(i + 1);
+    }, 9000);
+    function done(realUrl) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (token !== switchToken || run !== loadRun) return;
+      if (realUrl) {
+        startPlayer(idx, realUrl, token, why, cand);
+      } else {
+        chain(i + 1);
+      }
+    }
+    (isSilk(cand) ? resolveSilk(cand.slice(5), sig)
+        .then(function (u) {
+          return probeReachable(u, 6000, sig).then(function (ok) { return ok ? u : false; });
+        })
+        .catch(function () { return false; })
+      : probeReachable(cand, 6000, sig).then(function (ok) { return ok ? cand : false; })
+    ).then(done);
   }
   chain(urlIndex);
 }
@@ -467,6 +507,7 @@ function startPlayer(idx, url, token, why, cand) {
     hls = new Hls(conf);
     var started = false;     // MANIFEST_PARSED fired → mid-stream recovery is meaningful
     var netRetried = false;
+    var mediaRetried = false;
     hls.on(Hls.Events.MANIFEST_PARSED, function () {
       if (token !== switchToken) return;
       started = true;
@@ -496,6 +537,8 @@ function startPlayer(idx, url, token, why, cand) {
           }, 1200);
           break;
         case Hls.ErrorTypes.MEDIA_ERROR:
+          if (mediaRetried) { tryFallback(idx, token, 'fallback'); break; }
+          mediaRetried = true;
           try { hls.recoverMediaError(); } catch (e) { tryFallback(idx, token, 'fallback'); }
           break;
         default:
@@ -680,47 +723,65 @@ function removeAbort(ctl) {
 }
 function probeChannel(i, onDone, runToken) {
   var ch = store.channels[i];
-  if (!ch || !ch.urls.length) { if (onDone) onDone(); return; }
-  var ctl = ('AbortController' in window) ? new AbortController() : null;
-  if (ctl) probeAborts.push(ctl);
+  if (!ch || !ch.urls || !ch.urls.length) { if (onDone) onDone(); return; }
   probeTimers[i] = true;
   renderDot(i);
   var done = false;
-  function finish(state, aborted) {
+  function finish(state) {
     if (done) return;
     done = true;
-    removeAbort(ctl);
-    if (!aborted && (runToken === undefined || runToken === probeRunToken)) {
-      ch._status = state;
-    }
     delete probeTimers[i];
+    var aborted = runToken !== undefined && runToken !== probeRunToken;
+    if (!aborted) {
+      ch._status = state;
+      ch._probedAt = Date.now();
+    }
     renderDot(i);
     if (onDone) onDone();
   }
-  var first = ch.urls[0];
-  if (location.protocol === 'https:' && first.indexOf('http://') === 0) {
-    finish('off', false);
-    return;
+  /* Walk the same candidate chain playback uses: https skips http, and a dead
+     first URL falls through to the next source instead of marking the whole
+     channel offline. Each candidate has its own abort + timeout so a hanging
+     Silk API or host can't block the rest of the chain. */
+  function next(pos) {
+    if (done) return;
+    if (pos >= ch.urls.length) { finish('off'); return; }
+    var cand = ch.urls[pos];
+    if (location.protocol === 'https:' && cand.indexOf('http://') === 0) { next(pos + 1); return; }
+    var ctl = ('AbortController' in window) ? new AbortController() : null;
+    if (ctl) probeAborts.push(ctl);
+    var settled = false;
+    var timer = setTimeout(function () {
+      if (ctl) { try { ctl.abort(); } catch (e) {} }
+      settle(false);
+    }, isSilk(cand) ? 9000 : 8000);
+    function settle(ok) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (ctl) removeAbort(ctl);
+      if (done) return;
+      if (runToken !== undefined && runToken !== probeRunToken) { finish('off'); return; }
+      if (ok) finish('on');
+      else next(pos + 1);
+    }
+    if (isSilk(cand)) {
+      resolveSilk(cand.slice(5), ctl ? ctl.signal : undefined)
+        .then(function (u) { return probeReachable(u, 6000, ctl ? ctl.signal : undefined); })
+        .then(function (ok) { settle(!!ok); })
+        .catch(function () { settle(false); });
+    } else {
+      try {
+        fetch(cand, { method: 'GET', signal: ctl ? ctl.signal : undefined, cache: 'no-store' })
+          .then(function (r) {
+            if (!r.ok) { settle(false); return; }
+            return r.text().then(function (txt) { settle(/^#EXTM3U/.test(txt)); });
+          })
+          .catch(function () { settle(false); });
+      } catch (e) { settle(false); }
+    }
   }
-  if (isSilk(first)) {
-    var tt = setTimeout(function () { if (ctl) ctl.abort(); finish('off', false); }, 9000);
-    resolveSilk(first.slice(5), ctl ? ctl.signal : undefined)
-      .then(function (u) { return probeReachable(u, 6000, ctl ? ctl.signal : undefined); })
-      .then(function (ok) { clearTimeout(tt); finish(ok ? 'on' : 'off', ctl && ctl.signal.aborted); })
-      .catch(function () { clearTimeout(tt); finish('off', ctl && ctl.signal.aborted); });
-    return;
-  }
-  var t = setTimeout(function () { if (ctl) ctl.abort(); finish('off', false); }, 8000);
-  try {
-    var p = fetch(first, { method: 'GET', signal: ctl ? ctl.signal : undefined, cache: 'no-store' });
-    p.then(function (r) {
-      clearTimeout(t);
-      if (!r.ok) { finish('off', false); return; }
-      r.text().then(function (txt) {
-        finish(/^#EXTM3U/.test(txt) ? 'on' : 'off', ctl && ctl.signal.aborted);
-      }).catch(function () { finish('off', ctl && ctl.signal.aborted); });
-    }).catch(function () { clearTimeout(t); finish('off', ctl && ctl.signal.aborted); });
-  } catch (e) { clearTimeout(t); finish('off', false); }
+  next(0);
 }
 var probeRunToken = 0;
 var probeAborts = [];
@@ -734,10 +795,18 @@ function isAirplaying() {
    radio wakeups for status dots nobody was looking at. */
 function probeAll(force) {
   if (!force && (document.hidden || isAirplaying())) return;
+  cancelProbes();                    // abort in-flight probes from the previous run
   lastProbeAt = Date.now();
   var runToken = ++probeRunToken;
   var queue = [];
   var vis = visibleChannels();
+  /* least-recently-probed first: with the 12-row cap a fixed top slice would
+     re-fetch the same channels every 5 minutes and the rest never get a dot */
+  vis.sort(function (a, b) {
+    var pa = (store.channels[a] && store.channels[a]._probedAt) || 0;
+    var pb = (store.channels[b] && store.channels[b]._probedAt) || 0;
+    return (pa - pb) || (a - b);
+  });
   for (var k = 0; k < vis.length && queue.length < 12; k++) {
     if (vis[k] !== current) queue.push(vis[k]); // active channel is the player's job
   }
@@ -797,8 +866,11 @@ function commitDigits() {
   else if (!isNaN(n)) showOsd('არხი ' + n + ' არ არსებობს');
 }
 document.addEventListener('keydown', function (e) {
+  if ($('.overlay.open')) {
+    if (e.key === 'Escape') { e.preventDefault(); closeModal(); }
+    return;
+  }
   if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
-  if ($('.overlay.open')) { if (e.key === 'Escape') closeModal(); return; }
   var k = e.key;
   if (k >= '0' && k <= '9') {
     e.preventDefault();
@@ -850,8 +922,22 @@ function toggleFullscreen() {
   if (document.fullscreenElement) document.exitFullscreen().catch(function () {});
   else if (screenBox.requestFullscreen) screenBox.requestFullscreen().catch(function () {});
 }
+/* restore audible playback: volume 0 also counts as muted in the UI */
+function ensureSound() {
+  if (!video.muted && video.volume > 0) return;
+  if (video.volume === 0) video.volume = 1;
+  video.muted = false;
+  autoMuted = false;
+  syncMuteBtn();
+}
 function toggleMute() {
-  video.muted = !video.muted;
+  var muted = video.muted || video.volume === 0;
+  if (muted) {
+    if (video.volume === 0) video.volume = 1;
+    video.muted = false;
+  } else {
+    video.muted = true;
+  }
   autoMuted = false;              // explicit user choice — stop treating it as fallback
   store.muted = video.muted;
   syncMuteBtn();
@@ -887,9 +973,10 @@ function showTip(text, x, y) {
 if (airplayBtn) {
   airplayBtn.addEventListener('click', function (e) {
     if (IS_WEBKIT && video.webkitShowPlaybackTargetPicker) {
-      // iOS refuses the route picker while the element is paused and the
-      // native-player route needs a live AVPlayer — start playback first.
+      // iOS refuses the route picker while the element is paused and a muted
+      // element AirPlays silence (or refuses the route) — start audible playback.
       if (video.paused) tryPlay();
+      ensureSound();
       // This tap is a user gesture — the ONLY context where webkitEnterFullscreen
       // is allowed. Enter the native fullscreen player FIRST (its AVPlayer keeps
       // playing through a screen lock), then open the AirPlay picker from inside it.
@@ -966,8 +1053,8 @@ video.addEventListener('webkitcurrentplaybacktargetiswirelesschanged', function 
     } else {
       showAirplayHint();   // the chip IS the notice — don't stack an OSD on top of it
     }
-    // A muted element AirPlays silence to the TV — restore sound if WE muted it.
-    if (autoMuted && !store.muted) { video.muted = false; autoMuted = false; syncMuteBtn(); }
+    // A muted element AirPlays silence to the TV — force sound on for the session.
+    ensureSound();
     cancelProbes();                    // TV does the streaming — stop burning radio
   } else if (!wireless && airplayWasWireless) {
     airplayFsBlocked = false;
@@ -1004,7 +1091,10 @@ function armStall() {
   if (stallTimer) return;
   stallTimer = setTimeout(function () {
     stallTimer = null;
-    if (!stalling || video.readyState >= 2 || document.hidden) return;
+    if (!stalling || video.readyState >= 2 || document.hidden || isAirplaying()) {
+      stalling = false;
+      return;
+    }
     stalling = false;
     showOsd('⟳ ტრანსლიაციის აღდგენა…');
     recoverPlayback('stall');
@@ -1051,9 +1141,10 @@ function openModal(editIdx) {
   if (editIdx === undefined || editIdx < 0) $('#addRow').focus();
 }
 function closeModal() { overlay.classList.remove('open'); }
-function modalRow(c, i) {
+function modalRow(c, i, isNew) {
   var row = document.createElement('div');
   row.className = 'mrow';
+  if (!isNew) row.dataset.orig = c.name;   // original name → keeps cat/note across rename
   row.innerHTML =
     '<span class="mnum">' + (i + 1) + '</span>' +
     '<div class="mfields">' +
@@ -1097,11 +1188,14 @@ function collectModal() {
     if (!nm || !u) continue;
     var list = u.split('|').map(function (s) { return s.trim(); }).filter(Boolean);
     if (!list.length) continue;
-    var old = oldByName[nm] || {};
+    var row = names[i].closest('.mrow');
+    var orig = (row && row.dataset.orig) || '';
+    var old = (orig && oldByName[orig]) || oldByName[nm] || {};
     var item = { name: nm, urls: list };
     if (old.cat) item.cat = old.cat;
     if (old.note) item.note = old.note;
     if (v) item.vlcUrl = v;
+    if (orig) item._orig = orig;     // transient: lets saveModal remap by the original name
     out.push(item);
   }
   return out;
@@ -1119,7 +1213,7 @@ overlay.addEventListener('click', function (e) {
 });
 $('#addRow').addEventListener('click', function () {
   var box = $('#mList');
-  var row = modalRow({ name: 'ახალი არხი', urls: [''] }, box.children.length);
+  var row = modalRow({ name: 'ახალი არხი', urls: [''] }, box.children.length, true);
   box.appendChild(row);
   renumberModal();
   row.scrollIntoView({ block: 'nearest' });
@@ -1128,13 +1222,16 @@ $('#addRow').addEventListener('click', function () {
 $('#saveModal').addEventListener('click', function () {
   var data = collectModal();
   if (data.length) {
-    // remap favorites by name before indexes shift
+    // remap favorites/current by ORIGINAL channel name before indexes shift
     var favNames = store.favorites.map(function (f) { return store.channels[f] && store.channels[f].name; });
     var curName = store.channels[current] ? store.channels[current].name : '';
     store.channels = data;
     store.favorites = [];
-    data.forEach(function (c, i) { if (favNames.indexOf(c.name) !== -1) store.favorites.push(i); });
-    var ni = data.findIndex(function (c) { return c.name === curName; });
+    data.forEach(function (c, i) {
+      if (favNames.indexOf(c.name) !== -1 || (c._orig && favNames.indexOf(c._orig) !== -1)) store.favorites.push(i);
+    });
+    var ni = data.findIndex(function (c) { return c.name === curName || c._orig === curName; });
+    data.forEach(function (c) { delete c._orig; });
     current = ni === -1 ? Math.max(0, Math.min(current, data.length - 1)) : ni;
     saveState();
     renderList();
@@ -1163,7 +1260,9 @@ $('#collapseBtn').addEventListener('click', toggleSidebar);
 $('#expandBtn').addEventListener('click', toggleSidebar);
 function syncFilterButtons() {
   document.querySelectorAll('.fbtn').forEach(function (x) {
-    x.classList.toggle('on', x.dataset.f === store.filter);
+    var on = x.dataset.f === store.filter;
+    x.classList.toggle('on', on);
+    x.setAttribute('aria-pressed', on ? 'true' : 'false');
   });
   /* keep the active chip visible in the scrollable mobile rubric row */
   var on = document.querySelector('.fbtn.on');
