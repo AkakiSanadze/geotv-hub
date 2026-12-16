@@ -1174,6 +1174,7 @@ if (airplayBtn) {
 var airplayWasWireless = false;
 var airplayFsAuto = false;      // we entered native fullscreen for AirPlay
 var airplayFsBlocked = false;   // user exited fullscreen — don't nag this session
+var airplayDisconnectTimer = null;
 var apHint = null;
 
 function setAirplayMode(on) {
@@ -1184,51 +1185,82 @@ function hideAirplayHint() {
   if (apHint && apHint.parentNode) apHint.parentNode.removeChild(apHint);
   apHint = null;
 }
-function showAirplayHint() {
-  if (apHint || airplayFsBlocked || !IS_NATIVE) return;
-  if (video.webkitDisplayingFullscreen) return;
+function showAirplayHint(mode) {
+  mode = mode || 'fullscreen';
+  if (!IS_NATIVE) return;
+  if (mode === 'fullscreen') {
+    if (apHint || airplayFsBlocked) return;
+    if (video.webkitDisplayingFullscreen) return;
+  } else if (apHint) {
+    return;
+  }
+  hideAirplayHint();
   apHint = document.createElement('button');
   apHint.type = 'button';
   apHint.className = 'ap-hint';
-  apHint.textContent = '⛶ სრულ ეკრანზე — ჩაკეტვისას სტრიმი სტაბილურია';
-  // real tap → gesture-eligible fullscreen
+  apHint.textContent = mode === 'reconnect'
+    ? '📡 Apple TV-სთან ხელახლა დაკავშირება'
+    : '⛶ სრულ ეკრანზე — ჩაკეტვისას სტრიმი სტაბილურია';
+  // real tap → gesture-eligible fullscreen / picker
   apHint.addEventListener('click', function () {
     hideAirplayHint();
+    if (mode === 'reconnect') { openAirplayPicker(); return; }
     try { video.webkitEnterFullscreen(); airplayFsAuto = true; } catch (e) {}
   });
   screenBox.appendChild(apHint);
 }
 video.addEventListener('webkitcurrentplaybacktargetiswirelesschanged', function () {
   var wireless = !!video.webkitCurrentPlaybackTargetIsWireless;
-  setAirplayMode(wireless);
-  if (wireless && !airplayWasWireless) {
-    airplayFsBlocked = false;
-    // our own button already put us in the native player (inside the tap);
-    // otherwise only a real tap can get us there — offer it.
-    if (video.webkitDisplayingFullscreen) {
-      airplayFsAuto = true;
-      hideAirplayHint();
-      showOsd('📡 AirPlay ჩართულია — ტრანსლიაცია Apple TV-ზეა');
-    } else {
-      showAirplayHint();   // the chip IS the notice — don't stack an OSD on top of it
+  if (typeof apLog === 'function') apLog('wireless', { m: wireless ? 'on' : 'off' });
+  if (wireless) {
+    if (airplayDisconnectTimer) { clearTimeout(airplayDisconnectTimer); airplayDisconnectTimer = null; }
+    if (!airplayWasWireless) {
+      setAirplayMode(true);
+      airplayFsBlocked = false;
+      // our own button already put us in the native player (inside the tap);
+      // otherwise only a real tap can get us there — offer it.
+      if (video.webkitDisplayingFullscreen) {
+        airplayFsAuto = true;
+        hideAirplayHint();
+        showOsd('📡 AirPlay ჩართულია — ტრანსლიაცია Apple TV-ზეა');
+      } else {
+        showAirplayHint('fullscreen');   // the chip IS the notice — don't stack an OSD on top of it
+      }
+      // A muted element AirPlays silence to the TV — force sound on for the session.
+      ensureSound();
+      cancelProbes();                    // TV does the streaming — stop burning radio
     }
-    // A muted element AirPlays silence to the TV — force sound on for the session.
-    ensureSound();
-    cancelProbes();                    // TV does the streaming — stop burning radio
-  } else if (!wireless && airplayWasWireless) {
+    airplayWasWireless = true;
+    return;
+  }
+  if (!airplayWasWireless) return;
+  /* Old iOS can flap the route during Wi-Fi handoff — wait 1.5 s before
+     declaring AirPlay gone. Never destroy the media element here. */
+  if (airplayDisconnectTimer) clearTimeout(airplayDisconnectTimer);
+  airplayDisconnectTimer = setTimeout(function () {
+    airplayDisconnectTimer = null;
+    if (video.webkitCurrentPlaybackTargetIsWireless) return; // route came back
+    airplayWasWireless = false;
+    setAirplayMode(false);
     airplayFsBlocked = false;
     hideAirplayHint();
     if (airplayFsAuto) {
       airplayFsAuto = false;
       try { video.webkitExitFullscreen(); } catch (e) {}
     }
-    showOsd('📡 AirPlay გათიშულია');
+    if (video.paused) { var pp = video.play(); if (pp && pp.catch) pp.catch(function () {}); }
+    showOsd('📡 AirPlay გათიშულია — ისევ დასაკავშირებლად შეეხეთ 📡-ს');
+    showAirplayHint('reconnect');
     probeAll();
-  }
-  airplayWasWireless = wireless;
+  }, 1500);
 });
 video.addEventListener('webkitendfullscreen', function () {
-  if (airplayFsAuto) { airplayFsAuto = false; airplayFsBlocked = true; hideAirplayHint(); }
+  if (typeof apLog === 'function') apLog('fs_end');
+  if (airplayFsAuto && isAirplaying()) {
+    airplayFsAuto = false;
+    airplayFsBlocked = true;
+    hideAirplayHint();
+  }
 });
 
 /* ── recovery: lock, sleep, expired signed URL ────────────────────────────
