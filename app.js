@@ -1225,6 +1225,15 @@ centerMsg.addEventListener('click', function (e) {
   }
 });
 
+/* ── mobile browser-zoom kill switch ─────────────────────────────────── */
+/* touch-action:manipulation (CSS) stops double-tap zoom; iOS Safari also
+   ignores user-scalable=no on iOS 10+, so pinch is blocked here explicitly.
+   Desktop pinching/zooming is untouched (gesture* events are iOS-only). */
+['gesturestart', 'gesturechange', 'gestureend'].forEach(function (ev) {
+  document.addEventListener(ev, function (e) { e.preventDefault(); }, { passive: false });
+});
+document.addEventListener('dblclick', function (e) { e.preventDefault(); }, { passive: false });
+
 /* ── boot ────────────────────────────────────────────────────────────── */
 function boot() {
   document.body.classList.toggle('collapsed', !!store.collapsed);

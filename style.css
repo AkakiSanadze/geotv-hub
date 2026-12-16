@@ -6,12 +6,18 @@
 }
 *{margin:0;padding:0;box-sizing:border-box}
 html,body{height:100%}
+html{touch-action:manipulation;-webkit-text-size-adjust:100%}
 body{
   background:var(--bg);color:var(--text);
   font-family:"Noto Sans Georgian","Sylfaen","Segoe UI",sans-serif;
   display:flex;flex-direction:column;overflow:hidden;
   -webkit-user-select:none;user-select:none;
+  touch-action:manipulation;
+  -webkit-tap-highlight-color:transparent;
+  -webkit-touch-callout:none;
+  overscroll-behavior-y:none;
 }
+*{touch-action:manipulation} /* every tappable/scrollable surface: no double-tap zoom */
 button{font-family:inherit}
 
 /* ── header ─────────────────────────────── */
@@ -71,11 +77,13 @@ body.airplay .spin{animation:none}
 body.airplay .stage{background:#0b0b0f}
 .statusbar{
   position:absolute;left:14px;bottom:12px;display:flex;gap:8px;align-items:center;
+  max-width:calc(100% - 28px);
   background:rgba(0,0,0,.55);backdrop-filter:blur(6px);border:1px solid var(--line);
   border-radius:10px;padding:7px 12px;font-size:var(--fs-s);z-index:4;
+  pointer-events:none; /* never swallow taps meant for the video / native controls */
 }
-.statusbar b{color:var(--accent)}
-.statusbar .st{color:var(--dim)}
+.statusbar b{color:var(--accent);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.statusbar .st{color:var(--dim);flex:0 0 auto;white-space:nowrap}
 .statusbar .st.live{color:var(--live);font-weight:800;letter-spacing:.5px}
 .badge-dead{
   position:absolute;top:12px;left:12px;background:rgba(224,92,92,.9);color:#fff;
@@ -228,7 +236,9 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-radius:4px;
   footer{display:none} /* kbd hints are desktop-only */
   /* native player controls sit at the video's bottom edge — move our status chip
      to the top so "connecting…" never covers the timeline/mute row */
-  .statusbar{top:12px;bottom:auto}
+  /* keep the right-hand corner of the video top edge free for the native
+     expand/fullscreen button; the name truncates with an ellipsis instead */
+  .statusbar{top:12px;bottom:auto;max-width:calc(100% - 96px)}
   .badge-dead{top:58px}
   /* native controls own the video's bottom edge — keep the hint off them */
   .ap-hint{top:60px;font-size:11px;padding:7px 10px;max-width:88%;line-height:1.3}
