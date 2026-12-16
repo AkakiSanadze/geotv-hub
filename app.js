@@ -1631,16 +1631,30 @@ $('#fsBtn').addEventListener('click', toggleFullscreen);
 $('#muteBtn').addEventListener('click', toggleMute);
 $('#pipBtn').addEventListener('click', togglePiP);
 var embedApBtn = $('#embedApBtn');
-/* called synchronously from remote.html taps so WebKit keeps the user gesture */
+/* called synchronously from remote.html taps so the browser keeps the user
+   gesture; works with any device target: AirPlay (Safari/iOS) or
+   Remote Playback / Cast (Chrome/Android/Smart TV) */
 window.__gtvRemoteConnect = function () {
-  if (!(IS_WEBKIT && video.webkitShowPlaybackTargetPicker)) {
-    showOsd('AirPlay მხოლოდ Safari-შია');
+  var canAirplay = IS_WEBKIT && video.webkitShowPlaybackTargetPicker;
+  var canRemote = !!(video.remote && typeof video.remote.prompt === 'function');
+  if (!canAirplay && !canRemote) {
+    showOsd('მოწყობილობასთან დაკავშირება ამ ბრაუზერში მიუწვდომელია');
     return false;
   }
   ensureSound();
   if (video.paused) tryPlay();
-  try { video.webkitShowPlaybackTargetPicker(); return true; }
-  catch (e) { showOsd('AirPlay: ჯერ დაიწყეთ დაკვრა'); return false; }
+  if (canAirplay) {
+    try { video.webkitShowPlaybackTargetPicker(); return true; }
+    catch (e) { showOsd('დაკავშირება: ჯერ დაიწყეთ დაკვრა'); return false; }
+  }
+  try {
+    var p = video.remote.prompt();
+    if (p && p.catch) p.catch(function () {});
+    return true;
+  } catch (e) {
+    showOsd('მოწყობილობასთან დაკავშირება ვერ გაიხსნა');
+    return false;
+  }
 };
 if (embedApBtn) {
   embedApBtn.addEventListener('click', function () { window.__gtvRemoteConnect(); });
