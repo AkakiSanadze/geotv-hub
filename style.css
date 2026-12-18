@@ -160,7 +160,8 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-radius:4px;
 }
 .modal h2{font-size:16px;margin-bottom:14px;color:var(--accent)}
 .modal .row{display:flex;gap:10px;margin-bottom:10px;flex-wrap:wrap}
-.modal .row>*{flex:1;min-width:180px}
+.modal .row>*{flex:1;min-width:120px}
+.modal .row .btn{white-space:normal;line-height:1.25}
 .modal input[type=text]{
   width:100%;background:var(--panel2);border:1px solid var(--line);color:var(--text);
   border-radius:8px;padding:9px 12px;font-size:var(--fs-m);font-family:inherit;
@@ -175,7 +176,16 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-radius:4px;
 .mrow .mnum{color:var(--dim);width:26px;flex:0 0 auto}
 .mrow input{flex:1;background:var(--panel2);border:1px solid var(--line);color:var(--text);
   border-radius:6px;padding:6px 8px;font-size:var(--fs-s);font-family:inherit;min-width:0}
+.mrow select{flex:1;background:var(--panel2);border:1px solid var(--line);color:var(--text);
+  border-radius:6px;padding:6px 8px;font-size:var(--fs-s);font-family:inherit;min-width:0}
+.mrow .macts{display:flex;flex-direction:column;align-items:center;gap:2px;flex:0 0 auto}
+.mrow .mv{color:var(--dim);background:none;border:none;cursor:pointer;font-size:11px;padding:1px 6px;line-height:1.1}
+.mrow .mv:disabled{opacity:.25;cursor:default}
 .mrow .del{color:var(--dead);background:none;border:none;cursor:pointer;font-size:15px;padding:2px 6px}
+.mmsg{min-height:16px;font-size:12px;color:var(--dim);margin-top:2px}
+.mmsg.ok{color:var(--live)}
+.mmsg.err{color:var(--dead)}
+.btn.armed{color:#1a1206;background:var(--dead);border-color:var(--dead);font-weight:700}
 .modal .foot{display:flex;gap:10px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap}
 .btn.danger{color:var(--dead);border-color:rgba(224,92,92,.4)}
 .btn.primary{background:var(--accent);color:#1a1206;border-color:var(--accent);font-weight:700}
@@ -248,7 +258,7 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-radius:4px;
   .ch-edit{padding:10px 6px;font-size:16px}
   .searchbar{padding:8px 12px 4px}
   .searchbar input{font-size:16px} /* ≥16px prevents iOS focus auto-zoom */
-  .modal input[type=text], .mrow input, .vlcbox{font-size:16px} /* same iOS focus-zoom guard */
+  .modal input[type=text], .mrow input, .mrow select, .vlcbox{font-size:16px} /* same iOS focus-zoom guard */
   .chlist{padding-bottom:calc(8px + env(safe-area-inset-bottom))}
   .filterbar{padding:10px 12px 2px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
   .filterbar::-webkit-scrollbar{display:none}

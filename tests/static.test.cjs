@@ -141,3 +141,22 @@ test('embed mode + remote bridge safety contracts', () => {
   assert.match(read('remote.css'), /focus-visible/,
     'remote.css must provide :focus-visible styles for keyboard navigation');
 });
+
+test('settings modal + media session + service worker wiring', () => {
+  assert.match(indexHtml, /id="exportBtn"/);
+  assert.match(indexHtml, /id="importBtn"/);
+  assert.match(indexHtml, /id="importFile"/);
+  assert.match(indexHtml, /id="mMsg"/);
+  const st = indexHtml.indexOf('<script src="store-policy.js"></script>');
+  assert.ok(st > indexHtml.indexOf('<script src="remote-policy.js"></script>'), 'store-policy.js must load after remote-policy.js');
+  assert.ok(indexHtml.indexOf('<script src="app.js"></script>') > st, 'store-policy.js must load before app.js');
+  assert.match(appJs, /function initMediaSession\(\)/);
+  assert.match(appJs, /function updateMediaSession\(idx\)/);
+  assert.match(appJs, /updateMediaSession\(idx\);/);
+  assert.match(appJs, /function registerServiceWorker\(\)/);
+  assert.match(appJs, /data-cat="/, 'modal rows must include a category select');
+  assert.match(appJs, /data-up="/, 'modal rows must include a move-up button');
+  assert.match(appJs, /data-down="/, 'modal rows must include a move-down button');
+  assert.match(appJs, /GeoTvStore\.sanitizeImport\(/, 'import must use store-policy sanitizer');
+  assert.match(appJs, /resetArmed/, 'reset to defaults must require a second confirming tap');
+});

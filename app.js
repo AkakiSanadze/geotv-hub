@@ -430,6 +430,7 @@ function play(idx, why) {
   var token = ++switchToken;
   current = idx;
   urlIndex = 0;
+  updateMediaSession(idx);
   /* an autoplay-mute fallback from the previous channel must not leak into the
      next one as permanent silence (the user's own mute preference is store.muted) */
   if (autoMuted) {
@@ -1506,12 +1507,33 @@ window.addEventListener('online', function () {
 
 /* ── settings modal ──────────────────────────────────────────────────── */
 var overlay = $('#overlay');
+var mMsgTimer = null;
+function mMsg(text, cls) {
+  var el = $('#mMsg');
+  if (!el) return;
+  el.textContent = text || '';
+  el.className = 'mmsg' + (cls ? ' ' + cls : '');
+  if (mMsgTimer) { clearTimeout(mMsgTimer); mMsgTimer = null; }
+  if (text) mMsgTimer = setTimeout(function () { el.textContent = ''; el.className = 'mmsg'; }, 4000);
+}
 function openModal(editIdx) {
   overlay.classList.add('open');
+  mMsg('');
+  disarmReset();
   renderModalList(editIdx === undefined ? -1 : editIdx);
   if (editIdx === undefined || editIdx < 0) $('#addRow').focus();
 }
-function closeModal() { overlay.classList.remove('open'); }
+function closeModal() {
+  overlay.classList.remove('open');
+  disarmReset();
+  mMsg('');
+}
+function catOptions(sel) {
+  return CATS.map(function (c) {
+    return '<option value="' + escapeHtml(c) + '"' + (c === sel ? ' selected' : '') + '>' +
+      escapeHtml(CAT_LABELS[c] || c) + '</option>';
+  }).join('');
+}
 function modalRow(c, i, isNew) {
   var row = document.createElement('div');
   row.className = 'mrow';
@@ -1524,8 +1546,13 @@ function modalRow(c, i, isNew) {
       '" placeholder="https://…/index.m3u8 (რამდენიმე: | -ით)" aria-label="HLS ბმული">' +
       '<input type="text" value="' + escapeHtml(c.vlcUrl || '') + '" data-vlc="' + i +
       '" placeholder="VLC ბმული (არასავალდებულო — mpegts ან CORS-გარეშე სტრიმი)" aria-label="VLC ბმული">' +
+      '<select data-cat="' + i + '" aria-label="კატეგორია">' + catOptions(c.cat || 'გასართობი') + '</select>' +
     '</div>' +
-    '<button class="del" data-del="' + i + '" aria-label="წაშლა">✕</button>';
+    '<div class="macts">' +
+      '<button type="button" class="mv" data-up="' + i + '" aria-label="ზემოთ გადატანა" title="ზემოთ">▲</button>' +
+      '<button type="button" class="mv" data-down="' + i + '" aria-label="ქვემოთ გადატანა" title="ქვემოთ">▼</button>' +
+      '<button type="button" class="del" data-del="' + i + '" aria-label="წაშლა" title="წაშლა">✕</button>' +
+    '</div>';
   return row;
 }
 function renderModalList(editIdx) {
@@ -1543,12 +1570,30 @@ function renderModalList(editIdx) {
 /* rows are aligned positionally on read, so data-* index attributes only affect labels/focus */
 function renumberModal() {
   var rows = overlay.querySelectorAll('#mList .mrow');
-  for (var i = 0; i < rows.length; i++) rows[i].querySelector('.mnum').textContent = i + 1;
+  for (var i = 0; i < rows.length; i++) {
+    rows[i].querySelector('.mnum').textContent = i + 1;
+    var up = rows[i].querySelector('[data-up]');
+    var dn = rows[i].querySelector('[data-down]');
+    if (up) up.disabled = i === 0;
+    if (dn) dn.disabled = i === rows.length - 1;
+  }
+}
+function moveRow(row, dir) {
+  if (!row) return;
+  var box = $('#mList');
+  var sib = dir < 0 ? row.previousElementSibling : row.nextElementSibling;
+  if (!sib) return;
+  if (dir < 0) box.insertBefore(row, sib);
+  else box.insertBefore(sib, row);
+  renumberModal();
+  var btn = row.querySelector(dir < 0 ? '[data-up]' : '[data-down]');
+  if (btn && !btn.disabled) btn.focus();
 }
 function collectModal() {
   var names = overlay.querySelectorAll('[data-nm]');
   var urls = overlay.querySelectorAll('[data-ur]');
   var vlcs = overlay.querySelectorAll('[data-vlc]');
+  var cats = overlay.querySelectorAll('[data-cat]');
   var oldByName = {};
   store.channels.forEach(function (c) { oldByName[c.name] = c; }); // name-based: index shifts can't leak note/vlc
   var out = [];
@@ -1563,7 +1608,10 @@ function collectModal() {
     var orig = (row && row.dataset.orig) || '';
     var old = (orig && oldByName[orig]) || oldByName[nm] || {};
     var item = { name: nm, urls: list };
-    if (old.cat) item.cat = old.cat;
+    var chosenCat = cats[i] ? cats[i].value : '';
+    if (CATS.indexOf(chosenCat) !== -1) item.cat = chosenCat;
+    else if (old.cat) item.cat = old.cat;
+    else item.cat = CAT_MAP[nm] || 'გასართობი';
     if (old.note) item.note = old.note;
     if (v) item.vlcUrl = v;
     if (orig) item._orig = orig;     // transient: lets saveModal remap by the original name
@@ -1576,6 +1624,8 @@ $('#closeModal').addEventListener('click', closeModal);
 overlay.addEventListener('click', function (e) {
   if (e.target === overlay) { closeModal(); return; }
   var t = e.target;
+  if (t.dataset && t.dataset.up !== undefined) { moveRow(t.closest('.mrow'), -1); return; }
+  if (t.dataset && t.dataset.down !== undefined) { moveRow(t.closest('.mrow'), 1); return; }
   if (t.dataset && t.dataset.del !== undefined) {
     var row = t.closest('.mrow');
     if (row) row.remove();
@@ -1584,7 +1634,8 @@ overlay.addEventListener('click', function (e) {
 });
 $('#addRow').addEventListener('click', function () {
   var box = $('#mList');
-  var row = modalRow({ name: 'ახალი არხი', urls: [''] }, box.children.length, true);
+  var defCat = (store.filter !== 'all' && store.filter !== 'fav' && CATS.indexOf(store.filter) !== -1) ? store.filter : 'გასართობი';
+  var row = modalRow({ name: 'ახალი არხი', urls: [''], cat: defCat }, box.children.length, true);
   box.appendChild(row);
   renumberModal();
   row.scrollIntoView({ block: 'nearest' });
@@ -1611,7 +1662,23 @@ $('#saveModal').addEventListener('click', function () {
   }
   closeModal();
 });
+var resetArmed = false;
+var resetArmTimer = null;
+function disarmReset() {
+  resetArmed = false;
+  if (resetArmTimer) { clearTimeout(resetArmTimer); resetArmTimer = null; }
+  var b = $('#resetModal');
+  if (b) { b.classList.remove('armed'); b.textContent = '↺ სტანდარტულზე დაბრუნება'; }
+}
 $('#resetModal').addEventListener('click', function () {
+  if (!resetArmed) {
+    resetArmed = true;
+    this.classList.add('armed');
+    this.textContent = 'ნამდვილად დავაბრუნოთ? დაჭირეთ ხელახლა';
+    resetArmTimer = setTimeout(disarmReset, 3000);
+    return;
+  }
+  disarmReset();
   store.channels = deepCopy(DEFAULT_CHANNELS);
   store.favorites = [];
   store.filter = 'all';
@@ -1624,6 +1691,53 @@ $('#resetModal').addEventListener('click', function () {
   probeAll();
   play(0, 'reset');
   closeModal();
+});
+
+/* export / import channel list as JSON (store-policy.js validates imports) */
+function applyImported(res) {
+  var curName = store.channels[current] ? store.channels[current].name : '';
+  store.channels = res.channels;
+  store.favorites = res.favorites.slice();
+  var ni = store.channels.findIndex(function (c) { return c.name === curName; });
+  current = ni === -1 ? 0 : ni;
+  store.lastChannel = current;
+  saveState();
+  if (!EMBEDDED) renderList();
+  probeAll();
+  play(current, 'import');
+  renderModalList(-1);
+}
+$('#exportBtn').addEventListener('click', function () {
+  try {
+    var blob = new Blob([JSON.stringify(plainStore(), null, 2)], { type: 'application/json' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'geotv-hub-channels.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+    mMsg('ფაილი ჩამოიტვირთა ✓', 'ok');
+  } catch (e) {
+    mMsg('ექსპორტი ვერ შესრულდა', 'err');
+  }
+});
+$('#importBtn').addEventListener('click', function () { $('#importFile').click(); });
+$('#importFile').addEventListener('change', function () {
+  var input = this;
+  var file = input.files && input.files[0];
+  if (!file) return;
+  var reader = new FileReader();
+  reader.onload = function () {
+    input.value = '';
+    var res = window.GeoTvStore ? GeoTvStore.sanitizeImport(String(reader.result)) : null;
+    if (!res) { mMsg('ფაილი არ არის ვალიდური არხების სია', 'err'); return; }
+    applyImported(res);
+    mMsg('არხები იმპორტირდა: ' + res.channels.length, 'ok');
+  };
+  reader.onerror = function () { input.value = ''; mMsg('ფაილის წაკითხვა ვერ მოხდა', 'err'); };
+  reader.readAsText(file);
 });
 
 /* ── UI wiring ───────────────────────────────────────────────────────── */
@@ -1760,11 +1874,62 @@ centerMsg.addEventListener('click', function (e) {
 });
 document.addEventListener('dblclick', function (e) { e.preventDefault(); }, { passive: false });
 
+/* ── lock-screen media controls (Media Session API) ──────────────────── */
+function updateMediaSession(idx) {
+  if (!('mediaSession' in navigator) || typeof window.MediaMetadata !== 'function') return;
+  var c = store.channels[idx];
+  if (!c) return;
+  try {
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: c.name,
+      artist: 'GeoTV Hub',
+      album: 'ქართული ტელეარხები',
+      artwork: [
+        { src: 'icon-192.png', sizes: '192x192', type: 'image/png' },
+        { src: 'icon-512.png', sizes: '512x512', type: 'image/png' }
+      ]
+    });
+  } catch (e) {}
+}
+function initMediaSession() {
+  if (!('mediaSession' in navigator)) return;
+  try {
+    var ms = navigator.mediaSession;
+    if (typeof ms.setActionHandler !== 'function') return;
+    var handlers = {
+      previoustrack: function () { nextChannel(-1); },
+      nexttrack: function () { nextChannel(1); },
+      play: function () { tryPlay(); },
+      pause: function () { try { video.pause(); } catch (e) {} }
+    };
+    Object.keys(handlers).forEach(function (k) {
+      try { ms.setActionHandler(k, handlers[k]); } catch (e) {}
+    });
+  } catch (e) {}
+  video.addEventListener('play', function () {
+    try { navigator.mediaSession.playbackState = 'playing'; } catch (e) {}
+  });
+  video.addEventListener('pause', function () {
+    try { navigator.mediaSession.playbackState = 'paused'; } catch (e) {}
+  });
+}
+
+/* ── service worker (offline app shell; never caches streams) ────────── */
+function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  if (!/^https?:$/.test(location.protocol)) return;  // file:// has no SW scope
+  var go = function () { navigator.serviceWorker.register('sw.js').catch(function () {}); };
+  if (document.readyState === 'complete') go();
+  else window.addEventListener('load', go);
+}
+
 /* ── boot ────────────────────────────────────────────────────────────── */
 function boot() {
   document.body.classList.toggle('collapsed', !!store.collapsed);
   syncCollapseBtn();
   syncFilterButtons();
+  initMediaSession();
+  registerServiceWorker();
   video.volume = typeof store.volume === 'number' ? store.volume : 1;
   video.muted = !!store.muted;
   autoMuted = false;
