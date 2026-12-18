@@ -39,7 +39,7 @@ header{
 .btn:disabled{opacity:.45;cursor:not-allowed;pointer-events:none}
 
 /* ── main layout ────────────────────────── */
-main{flex:1;display:flex;min-height:0}
+main{flex:1;display:flex;min-height:0;overflow:hidden}
 .stage{flex:1;display:flex;align-items:center;justify-content:center;position:relative;min-width:0;
   background:radial-gradient(ellipse at center,#16161d 0%,#0b0b0f 75%)}
 .screen{
@@ -204,10 +204,14 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-radius:4px;
 }
 @supports not (gap: 1px) {
   header > *{margin-right:10px}
+  header > *:last-child{margin-right:0}
   .filterbar .fbtn{margin-right:6px;margin-bottom:4px}
   .ch > *{margin-right:8px}
+  .ch > *:last-child{margin-right:0}
   footer > *{margin-right:14px}
+  footer > *:last-child{margin-right:0}
   .modal .row > *{margin-right:8px;margin-bottom:6px}
+  .modal .row > *:last-child{margin-right:0}
 }
 
 /* ── responsive (iPhone/iPad portrait) — Concept A: player-top ── */

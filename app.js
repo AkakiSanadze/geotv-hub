@@ -288,8 +288,6 @@ var loadRun = 0;           // guards the url-preflight chain against stale callb
 var loadAbort = null;      // aborts the in-flight preflight fetches on switch
 var nativeRetry = 0;       // consecutive in-place native reload attempts
 var nativeRetryTimer = null;
-var nativeCand = '';       // original candidate string (e.g. 'silk:slug' or URL)
-var nativeLastUrl = '';    // last resolved URL assigned to video.src
 var nativeLastTime = 0;    // watchdog previous currentTime
 var nativeStuckSec = 0;    // watchdog accumulated stall seconds
 var nativeStableTicks = 0; // consecutive 4s ticks with advancing playback
@@ -311,7 +309,8 @@ var EMBEDDED = window.parent !== window && location.search.indexOf('embed=1') !=
 if (EMBEDDED && document.body) document.body.classList.add('embed');
 function postParent(msg) {
   if (!EMBEDDED || !window.parent) return;
-  try { window.parent.postMessage(msg, '*'); } catch (e) {}
+  var orig = (location.origin && location.origin !== 'null') ? location.origin : '*';
+  try { window.parent.postMessage(msg, orig); } catch (e) {}
 }
 function postState() {
   if (!EMBEDDED) return;
@@ -386,8 +385,6 @@ function clearNativeRetry() {
 }
 function resetNativeState() {
   clearNativeRetry();
-  nativeCand = '';
-  nativeLastUrl = '';
   nativeLastTime = 0;
   nativeStuckSec = 0;
   nativeStableTicks = 0;
@@ -441,7 +438,7 @@ function play(idx, why) {
   }
   resetNativeState();
   store.lastChannel = idx;
-  if (typeof apLog === 'function') apLog('play', { m: store.channels[idx].name });
+  apLog('play', { m: store.channels[idx].name });
   saveState();
   if (digitTimer) { clearTimeout(digitTimer); digitTimer = null; digitBuf = ''; }
   updateActive();
@@ -465,7 +462,7 @@ function tryPlay() {
   if (p && p.catch) {
     p.catch(function () {
       if (!GeoTVAirplay.mutedFallbackAllowed(isAirplaying())) {
-        if (typeof apLog === 'function') apLog('muted_fallback_blocked');
+        apLog('muted_fallback_blocked');
         return;
       }
       // autoplay blocked → retry muted (browsers allow muted autoplay).
@@ -600,7 +597,7 @@ function loadUrl(idx, token, why) {
       clearTimeout(timer);
       if (token !== switchToken || run !== loadRun) return;
       if (realUrl) {
-        startPlayer(idx, realUrl, token, why, cand);
+        startPlayer(idx, realUrl, token, why);
       } else {
         chain(i + 1);
       }
@@ -620,13 +617,13 @@ function nativeFail(idx, token, why, reason) {
   if (token !== switchToken) return;
   if (nativeRetryTimer) return; // one retry is already scheduled for this failure
   if (nativeRetry > 6) {
-    if (typeof apLog === 'function') apLog('native_fail_exhausted', { m: reason || '' });
+    apLog('native_fail_exhausted', { m: reason || '' });
     tryFallback(idx, token, why);
     return;
   }
   var attempt = nativeRetry++;
   var delay = GeoTVAirplay.retryDelay(attempt);
-  if (typeof apLog === 'function') apLog('native_fail', { m: (reason || '') + ':' + attempt + ':' + delay });
+  apLog('native_fail', { m: (reason || '') + ':' + attempt + ':' + delay });
   showOsd('⟳ კავშირი ხელახლა მყარდება…');
   nativeRetryTimer = setTimeout(function () {
     nativeRetryTimer = null;
@@ -643,8 +640,6 @@ function softReloadNative(idx, token, why) {
   function apply(u) {
     if (token !== switchToken) return;
     centerMsg.style.display = 'none';
-    nativeCand = cand;
-    nativeLastUrl = u;
     nativeLastTime = 0;
     nativeStuckSec = 0;
     nativeStableTicks = 0;
@@ -654,11 +649,11 @@ function softReloadNative(idx, token, why) {
       video.src = u;                     // new signed URL: assign in place, keep the element/route
     }
     bindNativeSource(idx, token, why);
-    if (typeof apLog === 'function') apLog('soft_apply');
+    apLog('soft_apply');
     tryPlay();
   }
   if (isSilk(cand)) {
-    if (typeof apLog === 'function') apLog('soft_reload', { m: why || '' });
+    apLog('soft_reload', { m: why || '' });
     resolveSilkTimed(cand.slice(5), 8000).then(function (u) {
       if (token !== switchToken) return;
       apply(u);
@@ -740,17 +735,15 @@ function bindNativeSource(idx, token, why) {
   video.addEventListener('loadeddata', onLoadedData);
 }
 
-function startPlayer(idx, url, token, why, cand) {
+function startPlayer(idx, url, token, why) {
   if (IS_NATIVE) {
     // Safari / iOS: native HLS → best for AirPlay. Soft reloads keep this element alive.
     centerMsg.style.display = 'none';
-    nativeCand = cand || '';
-    nativeLastUrl = url;
     nativeRetry = 0;
     nativeStuckSec = 0;
     nativeLastTime = 0;
     nativeStableTicks = 0;
-    if (typeof apLog === 'function') apLog('native_start', { m: why || '' });
+    apLog('native_start', { m: why || '' });
     video.src = url;
     bindNativeSource(idx, token, why);
     tryPlay();
@@ -1117,6 +1110,13 @@ function toggleFav(i) {
 
 /* ── keyboard (remote-control emulation) ─────────────────────────────── */
 function nextChannel(dir) {
+  if (EMBEDDED) {
+    var total = store.channels.length;
+    if (!total) return;
+    var nxt = current < 0 ? 0 : (current + dir + total) % total;
+    play(nxt, 'remote');
+    return;
+  }
   var vis = visibleChannels();
   if (!vis.length) return;
   var pos = vis.indexOf(current);
@@ -1246,7 +1246,7 @@ function openAirplayPicker(x, y) {
   function showPicker() {
     if (pickerDone) return;
     pickerDone = true;
-    if (typeof apLog === 'function') apLog('picker_call');
+    apLog('picker_call');
     try { video.webkitShowPlaybackTargetPicker(); }
     catch (err) { if (typeof x === 'number') showTip('AirPlay: ჯერ დაიწყეთ დაკვრა', x, y); }
   }
@@ -1257,19 +1257,19 @@ function openAirplayPicker(x, y) {
       began = true;
       video.removeEventListener('webkitbeginfullscreen', onBegin);
       clearTimeout(fallback);
-      if (typeof apLog === 'function') apLog('fs_begin');
+      apLog('fs_begin');
       showPicker();
     }
     video.addEventListener('webkitbeginfullscreen', onBegin);
     var fallback = setTimeout(function () {
       video.removeEventListener('webkitbeginfullscreen', onBegin);
       if (!began) {
-        if (typeof apLog === 'function') apLog('picker_fallback');
+        apLog('picker_fallback');
         showPicker();
       }
     }, 450);
     try {
-      if (typeof apLog === 'function') apLog('fs_enter');
+      apLog('fs_enter');
       video.webkitEnterFullscreen();
       showOsd('აირჩიეთ Apple TV პლეერის კონტროლებში — ჩაკეტვისასაც გაგრძელდება');
     } catch (err) {
@@ -1283,7 +1283,7 @@ function openAirplayPicker(x, y) {
 }
 if (airplayBtn) {
   airplayBtn.addEventListener('click', function (e) {
-    if (typeof apLog === 'function') apLog('ap_tap');
+    apLog('ap_tap');
     openAirplayPicker(e.clientX, e.clientY);
   });
   video.addEventListener('webkitplaybacktargetavailabilitychanged', function (e) {
@@ -1292,7 +1292,7 @@ if (airplayBtn) {
     // a route-less button that still looks clickable is the "it doesn't work" bug
     airplayBtn.disabled = !avail;
     airplayBtn.title = avail ? 'AirPlay' : 'AirPlay მოწყობილობა ვერ მოიძებნა (Safari / iOS)';
-    if (typeof apLog === 'function') apLog('availability', { m: avail ? 'available' : 'unavailable' });
+    apLog('availability', { m: avail ? 'available' : 'unavailable' });
   });
 }
 
@@ -1349,7 +1349,7 @@ function showAirplayHint(mode) {
 }
 video.addEventListener('webkitcurrentplaybacktargetiswirelesschanged', function () {
   var wireless = !!video.webkitCurrentPlaybackTargetIsWireless;
-  if (typeof apLog === 'function') apLog('wireless', { m: wireless ? 'on' : 'off' });
+  apLog('wireless', { m: wireless ? 'on' : 'off' });
   if (wireless) {
     if (airplayDisconnectTimer) { clearTimeout(airplayDisconnectTimer); airplayDisconnectTimer = null; }
     if (!airplayWasWireless) {
@@ -1377,7 +1377,7 @@ video.addEventListener('webkitcurrentplaybacktargetiswirelesschanged', function 
   if (airplayDisconnectTimer) clearTimeout(airplayDisconnectTimer);
   airplayDisconnectTimer = setTimeout(function () {
     airplayDisconnectTimer = null;
-    if (typeof apLog === 'function') apLog('route_disconnect_timer');
+    apLog('route_disconnect_timer');
     if (video.webkitCurrentPlaybackTargetIsWireless) return; // route came back
     airplayWasWireless = false;
     setAirplayMode(false);
@@ -1394,7 +1394,7 @@ video.addEventListener('webkitcurrentplaybacktargetiswirelesschanged', function 
   }, 1500);
 });
 video.addEventListener('webkitendfullscreen', function () {
-  if (typeof apLog === 'function') apLog('fs_end');
+  apLog('fs_end');
   if (airplayFsAuto && isAirplaying()) {
     airplayFsAuto = false;
     airplayFsBlocked = true;
@@ -1430,7 +1430,11 @@ function armStall() {
     recoverPlayback('stall');
   }, 20000);
 }
-video.addEventListener('waiting', function () { stalling = true; armStall(); });
+video.addEventListener('waiting', function () {
+  if (IS_NATIVE) return; // Safari/iOS uses nativeWatchTick (non-destructive softReloadNative)
+  stalling = true;
+  armStall();
+});
 ['playing', 'canplay', 'timeupdate'].forEach(function (ev) {
   video.addEventListener(ev, function () {
     stalling = false;
@@ -1438,7 +1442,7 @@ video.addEventListener('waiting', function () { stalling = true; armStall(); });
   });
 });
 document.addEventListener('visibilitychange', function () {
-  if (typeof apLog === 'function') apLog('vis', { m: document.hidden ? 'h' : 'v' });
+  apLog('vis', { m: document.hidden ? 'h' : 'v' });
   if (document.hidden) {
     wasPlayingWhenHidden = !video.paused && !video.ended;
     cancelProbes();                       // no radio while the screen is off
@@ -1483,12 +1487,12 @@ document.addEventListener('visibilitychange', function () {
 });
 
 window.addEventListener('offline', function () {
-  if (typeof apLog === 'function') apLog('net_offline');
+  apLog('net_offline');
   showOsd('⚠ ინტერნეტი გაითიშა');
 });
 window.addEventListener('pagehide', flushApLog);
 window.addEventListener('online', function () {
-  if (typeof apLog === 'function') apLog('net_online');
+  apLog('net_online');
   if (current < 0 || document.hidden) return;
   showOsd('⟳ ინტერნეტი დაბრუნდა — ვამოწმებ სტრიმს…');
   setTimeout(function () {
@@ -1765,13 +1769,13 @@ function boot() {
   video.muted = !!store.muted;
   autoMuted = false;
   syncMuteBtn();
-  renderList();
+  if (!EMBEDDED) renderList();
   var start = Math.min(Math.max(store.lastChannel || 0, 0), store.channels.length - 1);
   play(start, 'boot');
   probeAll(true);
   startNativeWatch();
   /* 5 min (was 2) and only while visible & not AirPlaying — see probeAll */
-  window.setInterval(function () { probeAll(false); }, 300000);
+  if (!EMBEDDED) window.setInterval(function () { probeAll(false); }, 300000);
   /* one-time icon legend — header glyphs are not self-explanatory on touch */
   try {
     if (!EMBEDDED && !localStorage.getItem('gtv_intro_v1')) {

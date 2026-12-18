@@ -53,7 +53,8 @@
     if (extra) {
       for (var k in extra) if (Object.prototype.hasOwnProperty.call(extra, k)) msg[k] = extra[k];
     }
-    try { frame.contentWindow.postMessage(msg, '*'); } catch (e) {}
+    var targetOrigin = (location.origin && location.origin !== 'null') ? location.origin : '*';
+    try { frame.contentWindow.postMessage(msg, targetOrigin); } catch (e) {}
   }
   function showHint(text, ms) {
     hintEl.textContent = text || '';
@@ -62,11 +63,7 @@
     if (text) hintTimer = setTimeout(function () { hintEl.classList.remove('show'); }, ms || 2200);
   }
   function paint() {
-    if (buf) {
-      numEl.textContent = buf + '…';
-      return;
-    }
-    numEl.textContent = state.current > 0 ? String(state.current) : '—';
+    numEl.textContent = buf ? (buf + '…') : (state.current > 0 ? String(state.current) : '—');
     nameEl.textContent = state.name || 'არხი არ არის არჩეული';
     statusEl.textContent = state.status === 'on' ? '● LIVE' :
       state.status === 'off' ? '● OFFLINE' :
@@ -116,6 +113,7 @@
   }
   window.addEventListener('message', function (e) {
     if (!frame || e.source !== frame.contentWindow) return;
+    if (location.origin !== 'null' && e.origin !== location.origin) return;
     var d = e.data;
     if (!d || d.src !== 'geotv-remote') return;
     if (d.evt === 'state') onState(d.state);
@@ -128,12 +126,11 @@
     });
   }
   pad.addEventListener('click', function (e) {
-    maybeAutoConnect();
     var t = e.target;
     var d = t.closest ? t.closest('[data-d]') : null;
-    if (d) { pressDigit(d.getAttribute('data-d')); return; }
+    if (d) { maybeAutoConnect(); pressDigit(d.getAttribute('data-d')); return; }
     if (t.closest && t.closest('#rBack')) { clearBuf(); return; }
-    if (t.closest && t.closest('#rOk')) { commit(); }
+    if (t.closest && t.closest('#rOk')) { maybeAutoConnect(); commit(); }
   });
   document.getElementById('rPrev').addEventListener('click', function () { maybeAutoConnect(); clearBuf(); send('prev'); });
   document.getElementById('rNext').addEventListener('click', function () { maybeAutoConnect(); clearBuf(); send('next'); });
@@ -146,6 +143,7 @@
     if (k === 'Enter') { e.preventDefault(); commit(); return; }
     if (k === 'ArrowUp') { e.preventDefault(); clearBuf(); send('prev'); return; }
     if (k === 'ArrowDown') { e.preventDefault(); clearBuf(); send('next'); return; }
+    if (k === 'm' || k === 'M') { e.preventDefault(); send('toggleMute'); return; }
   });
   /* iOS Safari ignores user-scalable=no — kill pinch zoom like the player page does */
   ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (ev) {

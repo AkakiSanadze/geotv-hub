@@ -110,3 +110,34 @@ test('web manifests are valid and point at existing files', () => {
   assert.equal(main.start_url, './index.html');
   assert.equal(remote.start_url, './remote.html');
 });
+
+test('embed mode + remote bridge safety contracts', () => {
+  assert.ok(!appJs.includes('var nativeCand'), 'dead write-only variable nativeCand should be removed');
+  assert.ok(!appJs.includes('var nativeLastUrl'), 'dead write-only variable nativeLastUrl should be removed');
+  assert.ok(!appJs.includes("typeof apLog === 'function'"), 'redundant typeof apLog guards should be removed');
+  assert.match(appJs, /if \(!EMBEDDED\) renderList\(\);/, 'embed mode must skip rendering the hidden sidebar list');
+  assert.match(appJs, /if \(!EMBEDDED\) window\.setInterval\(function \(\) \{ probeAll\(false\); \}, 300000\);/,
+    'embed mode must skip scheduling the unused 5-min probe interval');
+  assert.match(appJs, /function nextChannel\(dir\)\s*\{[\s\S]*?EMBEDDED/,
+    'nextChannel in embed mode must step through all channels, not a filtered sidebar');
+  assert.match(appJs, /video\.addEventListener\('waiting'[\s\S]*?if \(IS_NATIVE\) return/,
+    'stall watchdog should not double-fire alongside nativeWatchTick on Safari/iOS');
+  assert.match(appJs, /var orig = \(location\.origin && location\.origin !== 'null'\) \? location\.origin : '\*';/,
+    'postParent should target location.origin on http(s)');
+  assert.match(remoteJs, /var targetOrigin = \(location\.origin && location\.origin !== 'null'\) \? location\.origin : '\*';/,
+    'remote.js send() should target location.origin on http(s)');
+  assert.match(remoteJs, /if \(location\.origin !== 'null' && e\.origin !== location\.origin\) return;/,
+    'remote.js message listener should verify e.origin on http(s)');
+  assert.match(remoteJs, /if \(k === 'm' \|\| k === 'M'\)/,
+    'remote.js keyboard handler should support M for mute');
+  assert.match(remoteJs, /var d = t\.closest \? t\.closest\('\[data-d\]'\) : null;\s*if \(d\) \{ maybeAutoConnect\(\);/,
+    'maybeAutoConnect should only trigger on actual button clicks, not keypad gutter taps');
+  assert.match(remoteJs, /numEl\.textContent = buf \? \(buf \+ '…'\) :/,
+    'paint() must keep updating status/mute/airplay while a digit is buffered');
+  assert.match(styleCss, /main\{flex:1;display:flex;min-height:0;overflow:hidden\}/,
+    'main must clip off-screen collapsed aside so scrollWidth stays equal to innerWidth');
+  assert.match(styleCss, /@supports not \(gap: 1px\)[\s\S]*?header > \*:last-child/,
+    'legacy gap fallback should clear margin-right on last child');
+  assert.match(read('remote.css'), /focus-visible/,
+    'remote.css must provide :focus-visible styles for keyboard navigation');
+});
