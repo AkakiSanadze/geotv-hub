@@ -111,6 +111,22 @@ test('web manifests are valid and point at existing files', () => {
   assert.equal(remote.start_url, './remote.html');
 });
 
+test('remote.html Concept A wiring (last channel, sheet, favourites, preview toggle)', () => {
+  for (const id of ['rDev', 'rSheetBtn', 'rPrevToggle', 'rFavs', 'rPName', 'rLast', 'rSheetBg', 'rSheetList', 'rSheetSearch', 'rSheetClose', 'rSheetReload']) {
+    assert.ok(remoteHtml.includes('id="' + id + '"'), 'remote.html missing #' + id);
+  }
+  assert.match(remoteHtml, /id="rSheetSearch"[^>]*placeholder="[^"]+"/);
+  assert.match(remoteHtml, /id="playerFrame"[^>]*src="index\.html\?embed=1"/);
+  assert.match(remoteJs, /getElementById\('rLast'\)/);
+  assert.match(remoteJs, /send\('reload'\)/);
+  assert.match(remoteJs, /localStorage\.getItem\(LS_KEY\)/);
+  assert.match(remoteJs, /classList\.toggle\('noprev'/);
+  const css = read('remote.css');
+  assert.match(css, /@media \(min-width:700px\) and \(orientation:portrait\)/);
+  assert.match(css, /@media \(orientation:landscape\) and \(max-height:520px\)/);
+  assert.match(css, /\.r-ok\.ready/);
+});
+
 test('embed mode + remote bridge safety contracts', () => {
   assert.ok(!appJs.includes('var nativeCand'), 'dead write-only variable nativeCand should be removed');
   assert.ok(!appJs.includes('var nativeLastUrl'), 'dead write-only variable nativeLastUrl should be removed');
