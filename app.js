@@ -427,6 +427,14 @@ function destroyHls() {
 
 function play(idx, why) {
   if (idx < 0 || idx >= store.channels.length) return;
+  if (bgAudioOn) {
+    /* switching channel while audio-only: stay audio-only when hidden,
+       otherwise drop the <audio> and go back to the normal video player */
+    bgAudioFollow = document.hidden;
+    stopBgAudio();
+    centerMsg.style.display = 'none';
+    centerMsg.innerHTML = '';
+  }
   var token = ++switchToken;
   current = idx;
   urlIndex = 0;
@@ -644,6 +652,7 @@ function softReloadNative(idx, token, why) {
     nativeLastTime = 0;
     nativeStuckSec = 0;
     nativeStableTicks = 0;
+    lastNativeUrl = u;
     if (video.getAttribute('src') === u) {
       try { video.load(); } catch (e) {} // same direct URL: reload is the only way
     } else {
@@ -739,6 +748,16 @@ function bindNativeSource(idx, token, why) {
 function startPlayer(idx, url, token, why) {
   if (IS_NATIVE) {
     // Safari / iOS: native HLS → best for AirPlay. Soft reloads keep this element alive.
+    lastNativeUrl = url;
+    if (bgAudioFollow) {
+      /* channel switched from the lock screen / another app while in
+         audio-only mode: keep the <video> empty and play the new URL in <audio> */
+      bgAudioFollow = false;
+      centerMsg.style.display = 'none';
+      apLog('native_bg_follow', { m: why || '' });
+      startBgAudio(url);
+      return;
+    }
     centerMsg.style.display = 'none';
     nativeRetry = 0;
     nativeStuckSec = 0;
@@ -1206,6 +1225,7 @@ function toggleMute() {
   }
   autoMuted = false;              // explicit user choice — stop treating it as fallback
   store.muted = video.muted;
+  if (bgAudio) bgAudio.muted = video.muted;
   syncMuteBtn();
   saveState();
   showOsd(video.muted ? '🔇 ხმა გათიშულია' : '🔊 ხმა ჩართულია');
@@ -1246,7 +1266,11 @@ video.addEventListener('pause', syncWakeLock);
 video.addEventListener('ended', syncWakeLock);
 document.addEventListener('click', syncWakeLock);
 
-/* ── Picture-in-Picture (floating video over other apps) ─────────────── */
+/* ── Picture-in-Picture + iOS alternates (Safari hand-off, audio-only bg) ─ */
+function isIOSDevice() {
+  return /iP(hone|ad|od)/.test(navigator.userAgent || '') ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
 function isStandalonePWA() {
   try {
     if (window.navigator.standalone === true) return true;
@@ -1254,13 +1278,191 @@ function isStandalonePWA() {
   } catch (e) {}
   return false;
 }
+function closeIosSheet() {
+  var sheet = $('#iosSheet');
+  if (sheet) sheet.classList.remove('open');
+}
+function openIosSheet() {
+  var sheet = $('#iosSheet');
+  if (!sheet) { showOsd('PiP მიუწვდომელია'); return; }
+  var standalone = isStandalonePWA() && isIOSDevice();
+  var safariBtn = $('#sheetSafari');
+  if (safariBtn) safariBtn.style.display = standalone ? '' : 'none';
+  var title = $('#sheetTitle');
+  if (title) {
+    title.textContent = standalone
+      ? 'PiP Home Screen აპში Apple-მა დაბლოკა'
+      : 'PiP მიუწვდომელია';
+  }
+  sheet.classList.add('open');
+}
 function showPipUnavailable() {
-  if (isStandalonePWA() && /iP(hone|ad|od)/.test(navigator.userAgent || '')) {
-    showOsd('⧉ PiP Home Screen აპში დაბლოკილია — გახსენით Safari-ში', 5000);
-  } else {
-    showOsd('PiP მიუწვდომელია');
+  if (isIOSDevice() && IS_NATIVE && !EMBEDDED) { openIosSheet(); return; }
+  showOsd('PiP მიუწვდომელია');
+}
+/* Hand the current channel to real Safari. A Home Screen web app cannot open
+   Safari directly, so ask iOS with the undocumented x-safari-https: scheme;
+   if iOS ignores it, fall back to the same app on the other Vercel host
+   (iOS shows that in an in-app Safari view with Share → Open in Safari). */
+var SAFARI_HANDOFF_HOST = 'geotvhub.vercel.app';
+var safariHandoffTimer = null;
+function channelName() {
+  return (current >= 0 && store.channels[current]) ? store.channels[current].name : '';
+}
+function safariHandoffUrl() {
+  var base = /^https?:$/.test(location.protocol) ? location.origin : 'https://' + SAFARI_HANDOFF_HOST;
+  return base + '/index.html?ch=' + encodeURIComponent(channelName());
+}
+function openInSafari() {
+  closeIosSheet();
+  var target = safariHandoffUrl();
+  apLog('safari_handoff');
+  var left = document.hidden;
+  function onVis() { if (document.hidden) left = true; }
+  document.addEventListener('visibilitychange', onVis);
+  try { window.location.href = 'x-safari-' + target; } catch (e) {}
+  if (safariHandoffTimer) clearTimeout(safariHandoffTimer);
+  safariHandoffTimer = setTimeout(function () {
+    safariHandoffTimer = null;
+    document.removeEventListener('visibilitychange', onVis);
+    if (left || document.hidden) return;        // Safari opened — nothing to do
+    var host = location.hostname;
+    var alt = host === SAFARI_HANDOFF_HOST ? 'geotv-hub.vercel.app'
+      : (host === 'geotv-hub.vercel.app' ? SAFARI_HANDOFF_HOST : '');
+    if (!alt) { showOsd('Safari ვერ გაიხსნა — გახსენით Safari ხელით', 4500); return; }
+    apLog('safari_handoff_alt');
+    try { window.location.href = 'https://' + alt + '/index.html?ch=' + encodeURIComponent(channelName()); } catch (e) {}
+  }, 1600);
+}
+
+/* ── audio-only background mode ────────────────────────────────────────
+   On iPhone/iPad WebKit pauses a <video> when the app is backgrounded or the
+   screen locks, but an <audio> element keeps playing (and in a Home Screen
+   web app too). So this mode swaps the <video> for a hidden <audio> fed with
+   the same HLS stream; returning to the video reloads a fresh signed URL. */
+var bgAudio = null;
+var bgAudioOn = false;
+var bgAudioFollow = false;   // channel switched while hidden → stay audio-only
+var bgAudioErrCount = 0;
+var lastNativeUrl = '';
+function ensureBgAudioEl() {
+  if (bgAudio) return bgAudio;
+  bgAudio = document.createElement('audio');
+  bgAudio.setAttribute('playsinline', '');
+  bgAudio.preload = 'auto';
+  bgAudio.style.display = 'none';
+  document.body.appendChild(bgAudio);
+  bgAudio.addEventListener('play', function () {
+    if (bgAudioOn) try { navigator.mediaSession.playbackState = 'playing'; } catch (e) {}
+  });
+  bgAudio.addEventListener('pause', function () {
+    if (bgAudioOn) try { navigator.mediaSession.playbackState = 'paused'; } catch (e) {}
+  });
+  bgAudio.addEventListener('error', function () {
+    if (!bgAudioOn) return;
+    apLog('bg_audio_err');
+    bgAudioErrCount++;
+    if (bgAudioErrCount <= 2) setTimeout(reloadBgAudioStream, 1500 * bgAudioErrCount);
+  });
+  return bgAudio;
+}
+function showBgAudioOverlay() {
+  centerMsg.style.display = 'flex';
+  centerMsg.innerHTML =
+    '<div style="font-size:34px">🎧</div>' +
+    '<div><b>ფონური ხმა ჩართულია</b><br>' +
+    escapeHtml(channelName()) + ' — ვიდეო გამორთულია.<br>' +
+    'შეგიძლიათ აპი ჩაკეცოთ ან ეკრანი ჩაკეტოთ — ხმა გაგრძელდება.</div>' +
+    '<button class="btn primary" id="bgReturnBtn" type="button">▶ ვიდეოზე დაბრუნება</button>';
+}
+function releaseVideoForBg() {
+  try { video.pause(); } catch (e) {}
+  if (video.getAttribute('src')) {
+    video.removeAttribute('src');
+    try { video.load(); } catch (e) {}
   }
 }
+function startBgAudio(url) {
+  if (EMBEDDED || !IS_NATIVE || !url) return false;
+  var a = ensureBgAudioEl();
+  bgAudioErrCount = 0;
+  autoMuted = false;
+  a.muted = !!store.muted;
+  a.volume = video.volume > 0 ? video.volume : 1;
+  if (!a.muted && video.muted) { video.muted = false; syncMuteBtn(); }
+  a.src = url;
+  var ok = function () {
+    bgAudioOn = true;
+    lastNativeUrl = url;
+    releaseVideoForBg();
+    showBgAudioOverlay();
+    var pb = $('#pipBtn');
+    if (pb) pb.classList.add('on');
+    releaseWakeLock();
+    apLog('bg_audio_on');
+    try { navigator.mediaSession.playbackState = 'playing'; } catch (e) {}
+  };
+  try {
+    var p = a.play();
+    if (p && p.then) {
+      p.then(ok, function () {
+        apLog('bg_audio_fail');
+        showOsd('🎧 ფონური ხმა ვერ ჩაირთო — სცადეთ ხელახლა');
+      });
+    } else ok();
+  } catch (e) {
+    apLog('bg_audio_fail');
+    return false;
+  }
+  return true;
+}
+function reloadBgAudioStream() {
+  if (!bgAudioOn || current < 0) return;
+  var ch = store.channels[current];
+  var cand = (ch && ch.urls && ch.urls[0]) || '';
+  if (!cand) return;
+  var use = function (u) {
+    if (!bgAudioOn || !bgAudio) return;
+    lastNativeUrl = u;
+    bgAudio.src = u;
+    try {
+      var p = bgAudio.play();
+      if (p && p.catch) p.catch(function () {});
+    } catch (e) {}
+  };
+  if (isSilk(cand)) resolveSilkTimed(cand.slice(5), 8000).then(use).catch(function () {});
+  else use(cand);
+}
+function enterBgAudioMode() {
+  closeIosSheet();
+  if (bgAudioOn) return;
+  if (EMBEDDED) { showOsd('პულტის რეჟიმში ფონური ხმა არ მუშაობს'); return; }
+  if (!IS_NATIVE) { showOsd('ფონური ხმა მხოლოდ Safari/iOS-ზე მუშაობს'); return; }
+  if (isAirplaying()) { showOsd('AirPlay-ის დროს ხმა ტელევიზორზე მიდის'); return; }
+  var url = video.currentSrc || lastNativeUrl || '';
+  if (current < 0 || !url) { showOsd('ჯერ ჩართეთ არხი — მერე 🎧'); return; }
+  startBgAudio(url);
+}
+function stopBgAudio() {
+  bgAudioOn = false;
+  if (bgAudio) {
+    try { bgAudio.pause(); } catch (e) {}
+    bgAudio.removeAttribute('src');
+    try { bgAudio.load(); } catch (e) {}
+  }
+  var pb = $('#pipBtn');
+  if (pb) pb.classList.remove('on');
+  try { navigator.mediaSession.playbackState = 'paused'; } catch (e) {}
+  apLog('bg_audio_off');
+}
+function exitBgAudio(resumeVideo) {
+  if (!bgAudioOn) { closeIosSheet(); return; }
+  stopBgAudio();
+  centerMsg.style.display = 'none';
+  centerMsg.innerHTML = '';
+  if (resumeVideo && current >= 0) play(current, 'bg-return');
+}
+
 function enterWebkitPiP() {
   if (typeof video.webkitSetPresentationMode !== 'function') return false;
   if (video.webkitSupportsPresentationMode &&
@@ -1268,6 +1470,7 @@ function enterWebkitPiP() {
   try { video.webkitSetPresentationMode('picture-in-picture'); return true; } catch (e) { return false; }
 }
 function togglePiP() {
+  if (bgAudioOn) { exitBgAudio(true); return; }
   if (document.pictureInPictureElement) {
     try { document.exitPictureInPicture().catch(function () {}); } catch (e) {}
     return;
@@ -1276,16 +1479,23 @@ function togglePiP() {
     try { video.webkitSetPresentationMode('inline'); } catch (e) {}
     return;
   }
+  var failed = function () { showPipUnavailable(); };
   if (typeof video.requestPictureInPicture === 'function' && document.pictureInPictureEnabled !== false) {
-    var failed = function () { if (!enterWebkitPiP()) showPipUnavailable(); };
     try {
       var pp = video.requestPictureInPicture();
       if (pp && pp.catch) pp.catch(failed);
     } catch (e) { failed(); }
+    /* iOS Home Screen web app: requestPictureInPicture may silently no-op
+       (WebKit bug 303885) instead of rejecting → do not hang on it */
+    if (isIOSDevice() && isStandalonePWA() && !EMBEDDED) {
+      setTimeout(function () {
+        if (!document.pictureInPictureElement && video.webkitPresentationMode !== 'picture-in-picture') failed();
+      }, 800);
+    }
     return;
   }
   if (enterWebkitPiP()) return;
-  showPipUnavailable();
+  failed();
 }
 function toggleSidebar() {
   store.collapsed = !store.collapsed;
@@ -1557,7 +1767,7 @@ document.addEventListener('visibilitychange', function () {
   }
   // AirPlay still selected but the remote session got paused → nudge it back
   if (isAirplaying() && video.paused) tryPlay();
-  if (Date.now() - lastProbeAt > 180000) probeAll();
+  if (!bgAudioOn && Date.now() - lastProbeAt > 180000) probeAll();
 });
 
 window.addEventListener('offline', function () {
@@ -1855,6 +2065,9 @@ $('#remoteBtn').addEventListener('click', function () { location.href = 'remote.
 $('#fsBtn').addEventListener('click', toggleFullscreen);
 $('#muteBtn').addEventListener('click', toggleMute);
 $('#pipBtn').addEventListener('click', togglePiP);
+if ($('#sheetAudio')) $('#sheetAudio').addEventListener('click', enterBgAudioMode);
+if ($('#sheetSafari')) $('#sheetSafari').addEventListener('click', openInSafari);
+if ($('#sheetClose')) $('#sheetClose').addEventListener('click', closeIosSheet);
 var embedApBtn = $('#embedApBtn');
 /* called synchronously from remote.html taps so the browser keeps the user
    gesture; works with any device target: AirPlay (Safari/iOS) or
@@ -1936,6 +2149,7 @@ centerMsg.addEventListener('click', function (e) {
   if (e.target && e.target.id === 'vlcCopy' && current >= 0 && store.channels[current].vlcUrl) {
     copyText(store.channels[current].vlcUrl);
   }
+  if (e.target && e.target.id === 'bgReturnBtn') { exitBgAudio(true); }
 });
 
 /* ── mobile browser-zoom kill switch ─────────────────────────────────── */
@@ -1972,17 +2186,25 @@ function initMediaSession() {
     var handlers = {
       previoustrack: function () { nextChannel(-1); },
       nexttrack: function () { nextChannel(1); },
-      play: function () { tryPlay(); },
-      pause: function () { try { video.pause(); } catch (e) {} }
+      play: function () {
+        if (bgAudioOn && bgAudio) {
+          try { var p = bgAudio.play(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+        } else tryPlay();
+      },
+      pause: function () {
+        try { if (bgAudioOn && bgAudio) bgAudio.pause(); else video.pause(); } catch (e) {}
+      }
     };
     Object.keys(handlers).forEach(function (k) {
       try { ms.setActionHandler(k, handlers[k]); } catch (e) {}
     });
   } catch (e) {}
   video.addEventListener('play', function () {
+    if (bgAudioOn) return;
     try { navigator.mediaSession.playbackState = 'playing'; } catch (e) {}
   });
   video.addEventListener('pause', function () {
+    if (bgAudioOn) return;
     try { navigator.mediaSession.playbackState = 'paused'; } catch (e) {}
   });
 }
@@ -1997,6 +2219,19 @@ function registerServiceWorker() {
 }
 
 /* ── boot ────────────────────────────────────────────────────────────── */
+/* ?ch=<name> — set by the Safari hand-off from the Home Screen web app
+   (its localStorage is isolated from Safari, so the channel travels in the URL) */
+function queryChannelIdx() {
+  var m = /[?&]ch=([^&]*)/.exec(location.search || '');
+  if (!m) return -1;
+  var name = '';
+  try { name = decodeURIComponent(m[1].replace(/\+/g, ' ')); } catch (e) { return -1; }
+  if (!name) return -1;
+  for (var i = 0; i < store.channels.length; i++) {
+    if (store.channels[i].name === name) return i;
+  }
+  return -1;
+}
 function boot() {
   document.body.classList.toggle('collapsed', !!store.collapsed);
   syncCollapseBtn();
@@ -2008,7 +2243,11 @@ function boot() {
   autoMuted = false;
   syncMuteBtn();
   if (!EMBEDDED) renderList();
-  var start = Math.min(Math.max(store.lastChannel || 0, 0), store.channels.length - 1);
+  var qIdx = queryChannelIdx();
+  var start = qIdx >= 0 ? qIdx : Math.min(Math.max(store.lastChannel || 0, 0), store.channels.length - 1);
+  if (qIdx >= 0) {
+    try { if (window.history && history.replaceState) history.replaceState(null, '', location.pathname); } catch (e) {}
+  }
   play(start, 'boot');
   probeAll(true);
   startNativeWatch();

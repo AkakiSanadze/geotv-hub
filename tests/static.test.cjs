@@ -170,8 +170,32 @@ test('wake lock + picture-in-picture contracts', () => {
   assert.match(appJs, /function enterWebkitPiP\(\)/);
   assert.match(appJs, /webkitSetPresentationMode\('picture-in-picture'\)/,
     'PiP must fall back to Safari presentation mode');
-  assert.match(appJs, /PiP Home Screen აპში დაბლოკილია/,
+  assert.match(appJs, /PiP Home Screen აპში Apple-მა დაბლოკა/,
     'standalone iOS PiP failure must explain the Apple limitation');
+});
+
+test('iOS PiP fallbacks: action sheet, Safari hand-off, audio-only background', () => {
+  assert.match(indexHtml, /id="iosSheet"/);
+  assert.match(indexHtml, /id="sheetAudio"/);
+  assert.match(indexHtml, /id="sheetSafari"/);
+  assert.match(indexHtml, /id="sheetClose"/);
+  assert.match(styleCss, /\.sheet\.open\{display:flex\}/);
+  assert.match(styleCss, /body\.embed \.sheet\{display:none!important\}/);
+  assert.match(appJs, /window\.location\.href = 'x-safari-' \+ target/,
+    'Safari hand-off must use the x-safari-https: scheme');
+  assert.match(appJs, /function safariHandoffUrl\(\) \{[\s\S]{0,220}?\/index\.html\?ch=/,
+    'hand-off URL must carry the channel in ?ch=');
+  assert.match(appJs, /function queryChannelIdx\(\) \{[\s\S]{0,420}?decodeURIComponent/,
+    'boot must resolve ?ch=<name> against the channel list');
+  assert.match(appJs, /var qIdx = queryChannelIdx\(\);/);
+  assert.match(appJs, /function startBgAudio\(url\)/);
+  assert.match(appJs, /bgAudio\.setAttribute\('playsinline', ''\)/);
+  assert.match(appJs, /if \(bgAudioOn\) \{ exitBgAudio\(true\); return; \}/,
+    'the ⧉ button must exit audio-only mode back to video');
+  assert.match(appJs, /if \(bgAudioFollow\) \{/,
+    'hidden channel switch must stay audio-only');
+  assert.match(appJs, /id="bgReturnBtn"/);
+  assert.match(appJs, /e\.target\.id === 'bgReturnBtn'/);
 });
 
 test('settings modal + media session + service worker wiring', () => {
