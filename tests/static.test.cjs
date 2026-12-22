@@ -158,6 +158,22 @@ test('embed mode + remote bridge safety contracts', () => {
     'remote.css must provide :focus-visible styles for keyboard navigation');
 });
 
+test('wake lock + picture-in-picture contracts', () => {
+  assert.match(appJs, /function wakeLockWanted\(\) \{\s*return !EMBEDDED && !document\.hidden && current >= 0 &&\s*!video\.paused && !video\.ended && !isAirplaying\(\);/,
+    'wake lock must require visible playing video and no AirPlay');
+  assert.match(appJs, /navigator\.wakeLock\.request\('screen'\)/,
+    'wake lock must request the screen lock');
+  assert.match(appJs, /function setAirplayMode\(on\) \{[\s\S]{0,180}?if \(on\) releaseWakeLock\(\); else syncWakeLock\(\);/,
+    'AirPlay on must release the wake lock, AirPlay off must re-acquire it');
+  assert.match(appJs, /document\.addEventListener\('visibilitychange', function \(\) \{[\s\S]{0,260}?releaseWakeLock\(\);/,
+    'visibilitychange (hidden) must release the wake lock');
+  assert.match(appJs, /function enterWebkitPiP\(\)/);
+  assert.match(appJs, /webkitSetPresentationMode\('picture-in-picture'\)/,
+    'PiP must fall back to Safari presentation mode');
+  assert.match(appJs, /PiP Home Screen აპში დაბლოკილია/,
+    'standalone iOS PiP failure must explain the Apple limitation');
+});
+
 test('settings modal + media session + service worker wiring', () => {
   assert.match(indexHtml, /id="exportBtn"/);
   assert.match(indexHtml, /id="importBtn"/);

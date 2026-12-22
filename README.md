@@ -30,6 +30,8 @@ Vanilla HTML/CSS/JS — იხსნება პირდაპირ **index.h
 - Settings ⚙: URL/VLC-ბმულის შეცვლა, ახალი არხის დამატება, Reset to Defaults
 - AirPlay & iOS PWA: Safari/WebKit-ში ღილაკი ხსნის სისტემურ picker-ს და ეკრანის ჩაკეტვისას სტრიმის სტაბილურობისთვის იყენებს ნატიურ AVPlayer-ს; დაამატეთ Home Screen-ზე (PWA) საუკეთესო მუშაობისთვის
 - AirPlay-ის მდგრადობა: ჩაკეტვის/განბლოკვისას და ქსელის ცვლილებისას სტრიმი ადგილზევე ხელახლა იმართება (ელემენტი/მარშრუტი არ იშლება), ხოლო route-ის ჩავარდნისას ჩნდება ერთი შეხებით ხელახალი დაკავშირების ღილაკი. დიაგნოსტიკა: ⚙ → **AirPlay დიაგნ.** → **📋 კოპირება**
+- ეკრანი არ ჩაქრება ყურებისას (Screen Wake Lock): ვიდეოს დაკვრისას მოწყობილობის ეკრანი ავტომატურად არ იკეტება — Chrome/Edge/Firefox, Safari Mac, Safari iOS 16.4+ (Home Screen აპში iOS 18.4+-დან). პაუზაზე, ტაბის დამალვისას ან AirPlay-ზე გადართვისას Wake Lock მაშინვე უქმდება, რომ მოწყობილობას ეკრანი ჩაეძინოს.
+- Picture-in-Picture (`⧉` ან `I`): ვიდეო მცურავ ფანჯარაში გადადის სხვა აპებზე და აგრძელებს დაკვრას — Chrome/Edge/Firefox (desktop), Safari Mac, iPhone/iPad-ის Safari ტაბი. ⚠ Home Screen აპიდან (standalone) გაშვებისას iPhone/iPad-ზე PiP Apple-ს WebKit-ში დაბლოკილია (ღია ბაგი) — PiP-ისთვის გახსენით `geotvhub.vercel.app` Safari-ს ტაბში.
 
 ## Apple TV-ზე ყურება
 - **Mac (Safari):** გახსენით `geotvhub.vercel.app` ან `index.html` Safari-ში → დააჭირეთ **AirPlay** ღილაკს → აირჩიეთ Apple TV.

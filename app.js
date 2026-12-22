@@ -1210,12 +1210,82 @@ function toggleMute() {
   saveState();
   showOsd(video.muted ? '🔇 ხმა გათიშულია' : '🔊 ხმა ჩართულია');
 }
-function togglePiP() {
-  if (document.pictureInPictureElement) document.exitPictureInPicture().catch(function () {});
-  else if (video.requestPictureInPicture) video.requestPictureInPicture().catch(function () {
+/* Screen Wake Lock: keep the display on while a channel plays locally.
+   Released on pause, when the tab goes hidden, and while AirPlaying — the
+   TV does the playing then, so the phone/tablet screen may sleep. */
+var wakeLock = null;
+var wakeLockPending = false;
+function wakeLockWanted() {
+  return !EMBEDDED && !document.hidden && current >= 0 &&
+         !video.paused && !video.ended && !isAirplaying();
+}
+function releaseWakeLock() {
+  if (!wakeLock) return;
+  var lock = wakeLock;
+  wakeLock = null;
+  try { lock.release(); } catch (e) {}
+}
+function syncWakeLock() {
+  if (!wakeLockWanted()) { releaseWakeLock(); return; }
+  if (wakeLock || wakeLockPending || !navigator.wakeLock) return;
+  wakeLockPending = true;
+  try {
+    navigator.wakeLock.request('screen').then(function (lock) {
+      wakeLockPending = false;
+      if (!wakeLockWanted()) { try { lock.release(); } catch (e) {} return; }
+      wakeLock = lock;
+      if (lock.addEventListener) {
+        lock.addEventListener('release', function () { if (wakeLock === lock) wakeLock = null; });
+      }
+    }, function () { wakeLockPending = false; });
+  } catch (e) { wakeLockPending = false; }
+}
+video.addEventListener('play', syncWakeLock);
+video.addEventListener('playing', syncWakeLock);
+video.addEventListener('pause', syncWakeLock);
+video.addEventListener('ended', syncWakeLock);
+document.addEventListener('click', syncWakeLock);
+
+/* ── Picture-in-Picture (floating video over other apps) ─────────────── */
+function isStandalonePWA() {
+  try {
+    if (window.navigator.standalone === true) return true;
+    if (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) return true;
+  } catch (e) {}
+  return false;
+}
+function showPipUnavailable() {
+  if (isStandalonePWA() && /iP(hone|ad|od)/.test(navigator.userAgent || '')) {
+    showOsd('⧉ PiP Home Screen აპში დაბლოკილია — გახსენით Safari-ში', 5000);
+  } else {
     showOsd('PiP მიუწვდომელია');
-  });
-  else showOsd('PiP მიუწვდომელია');
+  }
+}
+function enterWebkitPiP() {
+  if (typeof video.webkitSetPresentationMode !== 'function') return false;
+  if (video.webkitSupportsPresentationMode &&
+      !video.webkitSupportsPresentationMode('picture-in-picture')) return false;
+  try { video.webkitSetPresentationMode('picture-in-picture'); return true; } catch (e) { return false; }
+}
+function togglePiP() {
+  if (document.pictureInPictureElement) {
+    try { document.exitPictureInPicture().catch(function () {}); } catch (e) {}
+    return;
+  }
+  if (video.webkitPresentationMode === 'picture-in-picture') {
+    try { video.webkitSetPresentationMode('inline'); } catch (e) {}
+    return;
+  }
+  if (typeof video.requestPictureInPicture === 'function' && document.pictureInPictureEnabled !== false) {
+    var failed = function () { if (!enterWebkitPiP()) showPipUnavailable(); };
+    try {
+      var pp = video.requestPictureInPicture();
+      if (pp && pp.catch) pp.catch(failed);
+    } catch (e) { failed(); }
+    return;
+  }
+  if (enterWebkitPiP()) return;
+  showPipUnavailable();
 }
 function toggleSidebar() {
   store.collapsed = !store.collapsed;
@@ -1318,6 +1388,7 @@ var apHint = null;
 function setAirplayMode(on) {
   document.body.classList.toggle('airplay', on);
   if (airplayBtn) airplayBtn.classList.toggle('on', on);
+  if (on) releaseWakeLock(); else syncWakeLock();
   postState();
 }
 function hideAirplayHint() {
@@ -1446,12 +1517,14 @@ document.addEventListener('visibilitychange', function () {
   apLog('vis', { m: document.hidden ? 'h' : 'v' });
   if (document.hidden) {
     wasPlayingWhenHidden = !video.paused && !video.ended;
+    releaseWakeLock();                    // hidden: release right away
     cancelProbes();                       // no radio while the screen is off
     flushApLog();                         // persist diagnostics before iOS suspends the page
     if (resumeTimer) { clearTimeout(resumeTimer); resumeTimer = null; }
     return;
   }
   /* back from lock / tab switch */
+  syncWakeLock();
   if (wasPlayingWhenHidden) {
     if (video.paused) tryPlay();
     if (resumeTimer) clearTimeout(resumeTimer);
