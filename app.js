@@ -34,40 +34,43 @@ var DEFAULT_CHANNELS = [
   { name: 'Euronews Georgia', urls: ['silk:euronewsgeorgia'],
      vlcUrl: 'http://nue01-edge01.itdc.ge/euronewsgeorgia/mpegts' },
   /* ── Silk-ის ღია არხები ── */
-  { name: 'აჭარის ტელევიზია', urls: ['silk:adjara'] },
-  { name: 'კავკასია (Kavkasia)', urls: ['silk:caucasia'] },
-  { name: 'POSTV', urls: ['silk:postv'] },
-  { name: 'TV 25', urls: ['silk:tv25'] },
+  /* 2026-12: Silk-ის ხელმოწერილი ნაკადები ამ არხებზე 404/ტაიმაუთს იძლევა (API მუშაობს,
+     CDN არა). MarTV-ის სარკე (tv.mar.tv, https + CORS, კადრებით გადამოწმებული) ჩასმულია
+     პირველ ადგილას; silk: slug რჩება fallback-ად. TV 25-ს MarTV-ზე სატესტო ბარათი აქვს. */
+  { name: 'აჭარის ტელევიზია', urls: ['https://live2.mar.tv/8e2fea88074c3e04cdb944ffaa4207a8d6d93e095736d0cd9501e967b28ffd36/19rd/index.m3u8', 'silk:adjara'] },
+  { name: 'კავკასია (Kavkasia)', urls: ['https://live2.mar.tv/8e2fea88074c3e04cdb944ffaa4207a8d6d93e095736d0cd9501e967b28ffd36/6e/index.m3u8', 'silk:caucasia'] },
+  { name: 'POSTV', urls: ['https://live6.mar.tv/8e2fea88074c3e04cdb944ffaa4207a8d6d93e095736d0cd9501e967b28ffd36/postvw/index.m3u8', 'silk:postv'] },
+  { name: 'TV 25', urls: ['https://live6.mar.tv/8e2fea88074c3e04cdb944ffaa4207a8d6d93e095736d0cd9501e967b28ffd36/23tv25/index.m3u8', 'silk:tv25'] },
   { name: 'O2 TV', urls: ['silk:o2'] },
   { name: 'გირჩი TV', urls: ['silk:girchitv'] },
   { name: 'კომედი არხი', urls: ['silk:comedy'] },
-  { name: 'მარაო', urls: ['silk:marao'] },
+  { name: 'მარაო', urls: ['https://live2.mar.tv/8e2fea88074c3e04cdb944ffaa4207a8d6d93e095736d0cd9501e967b28ffd36/12sd/index.m3u8', 'silk:marao'] },
   { name: 'TV 24', urls: ['silk:tv24'] },
   { name: 'ილონი TV', urls: ['silk:ilontv'] },
-  { name: 'TV5 (მეხუთე არხი)', urls: ['silk:tv5geo'] },
+  { name: 'TV5 (მეხუთე არხი)', urls: ['https://live6.mar.tv/8e2fea88074c3e04cdb944ffaa4207a8d6d93e095736d0cd9501e967b28ffd36/50/index.m3u8', 'silk:tv5geo'] },
   { name: 'სილქ უნივერსალი', urls: ['silk:silk_sport4'] },
-  { name: 'ჯორჯიან თაიმსი', urls: ['silk:gttv'] },
+  { name: 'ჯორჯიან თაიმსი', urls: ['https://live5.mar.tv/8e2fea88074c3e04cdb944ffaa4207a8d6d93e095736d0cd9501e967b28ffd36/57/index.m3u8', 'silk:gttv'] },
   { name: 'ობიექტივი', urls: ['silk:obiektivi'] },
-  { name: 'სტერეო +', urls: ['silk:stereoplus'] },
-  { name: 'სტარვიზია', urls: ['silk:starvision'] },
+  { name: 'სტერეო +', urls: ['https://live6.mar.tv/8e2fea88074c3e04cdb944ffaa4207a8d6d93e095736d0cd9501e967b28ffd36/35m/index.m3u8', 'silk:stereoplus'] },
+  { name: 'სტარვიზია', urls: ['https://live5.mar.tv/8e2fea88074c3e04cdb944ffaa4207a8d6d93e095736d0cd9501e967b28ffd36/22/index.m3u8', 'silk:starvision'] },
   { name: 'ქართული TV', urls: ['silk:qartuli'] },
   { name: 'ქართული არხი', urls: ['silk:kartuliarkhi'] },
   { name: 'ჩვენი არხი', urls: ['silk:chveniarkhi'] },
-  { name: 'სამეფო არხი', urls: ['silk:drotv'] },
+  { name: 'სამეფო არხი', urls: ['https://live5.mar.tv/8e2fea88074c3e04cdb944ffaa4207a8d6d93e095736d0cd9501e967b28ffd36/29/index.m3u8', 'silk:drotv'] },
   { name: 'TV მონიტორინგი', urls: ['silk:tvmonitoring'] },
   { name: 'არტარეა', urls: ['silk:artarea'] },
   { name: 'Music Box', urls: ['silk:musicbox'] },
   { name: 'აფხაზეთის ხმა', urls: ['silk:abkhaz'] },
-  { name: 'ბასტი ბუბუ', urls: ['silk:bbb'] },
-  { name: 'ენკიბენკი', urls: ['silk:enkibenki'] },
+  { name: 'ბასტი ბუბუ', urls: ['https://live2.mar.tv/8e2fea88074c3e04cdb944ffaa4207a8d6d93e095736d0cd9501e967b28ffd36/16sd/index.m3u8', 'silk:bbb'] },
+  { name: 'ენკიბენკი', urls: ['https://live2.mar.tv/8e2fea88074c3e04cdb944ffaa4207a8d6d93e095736d0cd9501e967b28ffd36/17e/index.m3u8', 'silk:enkibenki'] },
   { name: 'პულსი TV', urls: ['silk:puls'] },
   { name: 'ჭადრაკი TV', urls: ['silk:chadrakitv'] },
-  { name: 'აგრო TV', urls: ['silk:agrotv'] },
-  { name: 'ბათუმი TV', urls: ['silk:batumitv'] },
-  { name: 'რიონი', urls: ['silk:rioni'] },
+  { name: 'აგრო TV', urls: ['https://live5.mar.tv/8e2fea88074c3e04cdb944ffaa4207a8d6d93e095736d0cd9501e967b28ffd36/28/index.m3u8', 'silk:agrotv'] },
+  { name: 'ბათუმი TV', urls: ['https://live5.mar.tv/8e2fea88074c3e04cdb944ffaa4207a8d6d93e095736d0cd9501e967b28ffd36/46/index.m3u8', 'silk:batumitv'] },
+  { name: 'რიონი', urls: ['https://video.rionitv.com/hls/live/rioni.m3u8', 'https://live6.mar.tv/8e2fea88074c3e04cdb944ffaa4207a8d6d93e095736d0cd9501e967b28ffd36/20rionn/index.m3u8', 'silk:rioni'] },
   { name: 'თრიალეთი', urls: ['silk:trialeti'] },
-  { name: 'TV 4', urls: ['silk:qvemoqartli'] },
-  { name: 'Mega TV', urls: ['silk:megatv'] },
+  { name: 'TV 4', urls: ['https://live6.mar.tv/8e2fea88074c3e04cdb944ffaa4207a8d6d93e095736d0cd9501e967b28ffd36/24tw4/index.m3u8', 'silk:qvemoqartli'] },
+  { name: 'Mega TV', urls: ['https://live4.mar.tv/8e2fea88074c3e04cdb944ffaa4207a8d6d93e095736d0cd9501e967b28ffd36/32st/index.m3u8', 'silk:megatv'] },
   { name: 'ოდიში TV', urls: ['silk:odishi'] }
 ];
 
@@ -108,7 +111,7 @@ DEFAULT_CHANNELS.forEach(function (c) { c.cat = CAT_MAP[c.name] || 'გასა
 })();
 
 var LS_KEY = 'geotv_hub_v1';
-var STORE_VERSION = 8;
+var STORE_VERSION = 9;
 var store = loadState();
 
 function loadState() {
@@ -183,6 +186,24 @@ function migrate(s) {
   if (prevVer < 8) {
     /* v8: დარდიმანდი (silk:musictv) has answered 404 since 2026-12 — prune the dead default */
     dropChannels(s, ['დარდიმანდი']);
+  }
+  if (prevVer < 9) {
+    /* v9: Silk-ის ხელმოწერილი ნაკადები ამ არხებზე 404/ტაიმაუთს იძლევა (2026-12-23) — უკვე
+       შენახულ სიაში MarTV-ის სარკე წინ უნდა ჩაემატოს (მხოლოდ გამოტოვებული არა-silk URL-ები;
+       მომხმარებლის რედაქტირება არ იშლება). */
+    var v9Mar = ['აჭარის ტელევიზია', 'კავკასია (Kavkasia)', 'POSTV', 'TV 25', 'მარაო',
+      'TV5 (მეხუთე არხი)', 'ჯორჯიან თაიმსი', 'სტერეო +', 'სტარვიზია', 'სამეფო არხი',
+      'ბასტი ბუბუ', 'ენკიბენკი', 'აგრო TV', 'ბათუმი TV', 'რიონი', 'TV 4', 'Mega TV'];
+    DEFAULT_CHANNELS.forEach(function (d) {
+      if (v9Mar.indexOf(d.name) === -1) return;
+      var extra = d.urls.filter(function (u) { return !isSilk(u); });
+      s.channels.forEach(function (c) {
+        if (c.name !== d.name) return;
+        var missing = extra.filter(function (u) { return (c.urls || []).indexOf(u) === -1; });
+        if (!missing.length) return;
+        c.urls = missing.concat(c.urls || []);
+      });
+    });
   }
   /* rubric cats are re-derived from CAT_MAP every migration (categories are
      app-owned, user edits don't touch them) */
