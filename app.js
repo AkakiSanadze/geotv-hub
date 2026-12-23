@@ -67,7 +67,7 @@ var DEFAULT_CHANNELS = [
   { name: 'ჭადრაკი TV', urls: ['silk:chadrakitv'] },
   { name: 'აგრო TV', urls: ['https://live5.mar.tv/8e2fea88074c3e04cdb944ffaa4207a8d6d93e095736d0cd9501e967b28ffd36/28/index.m3u8', 'silk:agrotv'] },
   { name: 'ბათუმი TV', urls: ['https://live5.mar.tv/8e2fea88074c3e04cdb944ffaa4207a8d6d93e095736d0cd9501e967b28ffd36/46/index.m3u8', 'silk:batumitv'] },
-  { name: 'რიონი', urls: ['https://video.rionitv.com/hls/live/rioni.m3u8', 'https://live6.mar.tv/8e2fea88074c3e04cdb944ffaa4207a8d6d93e095736d0cd9501e967b28ffd36/20rionn/index.m3u8', 'silk:rioni'] },
+  { name: 'რიონი', urls: ['https://live6.mar.tv/8e2fea88074c3e04cdb944ffaa4207a8d6d93e095736d0cd9501e967b28ffd36/20rionn/index.m3u8', 'https://video.rionitv.com/hls/live/rioni.m3u8', 'silk:rioni'] },
   { name: 'თრიალეთი', urls: ['silk:trialeti'] },
   { name: 'TV 4', urls: ['https://live6.mar.tv/8e2fea88074c3e04cdb944ffaa4207a8d6d93e095736d0cd9501e967b28ffd36/24tw4/index.m3u8', 'silk:qvemoqartli'] },
   { name: 'Mega TV', urls: ['https://live4.mar.tv/8e2fea88074c3e04cdb944ffaa4207a8d6d93e095736d0cd9501e967b28ffd36/32st/index.m3u8', 'silk:megatv'] },
@@ -111,7 +111,7 @@ DEFAULT_CHANNELS.forEach(function (c) { c.cat = CAT_MAP[c.name] || 'გასა
 })();
 
 var LS_KEY = 'geotv_hub_v1';
-var STORE_VERSION = 9;
+var STORE_VERSION = 10;
 var store = loadState();
 
 function loadState() {
@@ -203,6 +203,16 @@ function migrate(s) {
         if (!missing.length) return;
         c.urls = missing.concat(c.urls || []);
       });
+    });
+  }
+  if (prevVer < 10) {
+    /* v10: რიონი — video.rionitv.com-ის ნაკადი native HLS-ში (Safari/iOS, Chrome) დეკოდების
+       შეცდომით იჭედება, MarTV-ის სარკე კი მუშაობს; ამიტომ ის სიის სათავეში გადადის */
+    s.channels.forEach(function (c) {
+      if (c.name !== 'რიონი' || !Array.isArray(c.urls)) return;
+      var mar = c.urls.filter(function (u) { return u.indexOf('mar.tv/') !== -1; });
+      if (!mar.length || c.urls[0].indexOf('mar.tv/') !== -1) return;
+      c.urls = mar.concat(c.urls.filter(function (u) { return u.indexOf('mar.tv/') === -1; }));
     });
   }
   /* rubric cats are re-derived from CAT_MAP every migration (categories are
