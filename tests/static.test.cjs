@@ -188,7 +188,7 @@ test('iOS PiP fallbacks: action sheet, Safari hand-off, audio-only background', 
   assert.match(appJs, /function queryChannelIdx\(\) \{[\s\S]{0,420}?decodeURIComponent/,
     'boot must resolve ?ch=<name> against the channel list');
   assert.match(appJs, /var qIdx = queryChannelIdx\(\);/);
-  assert.match(appJs, /function startBgAudio\(url\)/);
+  assert.match(appJs, /function startBgAudio\(url(?:, onFail)?\)/);
   assert.match(appJs, /bgAudio\.setAttribute\('playsinline', ''\)/);
   assert.match(appJs, /if \(bgAudioOn\) \{ exitBgAudio\(true\); return; \}/,
     'the ⧉ button must exit audio-only mode back to video');
@@ -215,4 +215,58 @@ test('settings modal + media session + service worker wiring', () => {
   assert.match(appJs, /data-down="/, 'modal rows must include a move-down button');
   assert.match(appJs, /GeoTvStore\.sanitizeImport\(/, 'import must use store-policy sanitizer');
   assert.match(appJs, /resetArmed/, 'reset to defaults must require a second confirming tap');
+});
+
+test('storage/untrusted input hardening contracts', () => {
+  assert.match(appJs, /GeoTvStore\.sanitizeStored\(/, 'loadState must sanitize stored state');
+  assert.match(appJs, /Array\.isArray\(savedLog\)/, 'AP diagnostics log must reject non-array JSON');
+  assert.match(appJs, /MAX_IMPORT_BYTES = 2 \* 1024 \* 1024/, 'import must enforce a 2 MB file-size limit');
+  assert.match(appJs, /file\.size > MAX_IMPORT_BYTES/, 'import change handler must reject oversized files');
+  assert.match(appJs, /function saveState\(\)[\s\S]{0,300}return true;[\s\S]{0,500}return false;/,
+    'saveState must report persistence failure');
+  assert.match(appJs, /მეორდება/, 'settings save must reject duplicate channel names');
+  assert.match(appJs, /GeoTvStore\.isValidUrl\(/, 'settings save must validate URLs');
+  assert.match(appJs, /GeoTvStore\.isValidVlcUrl\(/, 'settings save must validate VLC URLs');
+  assert.match(appJs, /maxlength="80"/, 'channel name inputs must cap length');
+  assert.match(appJs, /encodeURIComponent\(slug\)/, 'Silk slug must be URL-encoded');
+});
+
+test('focus, modal and mobile accessibility contracts', () => {
+  assert.match(appJs, /modalReturnFocus/, 'modal must remember and restore focus');
+  assert.match(appJs, /if \(e\.key === 'Tab'\)[\s\S]{0,700}last\.focus\(\)/, 'settings modal must trap Tab');
+  assert.match(appJs, /if \(back && back !== document\.body && document\.contains\(back\)/, 'closeModal must restore focus');
+  assert.match(remoteJs, /sheetReturnFocus/, 'remote sheet must remember and restore focus');
+  assert.match(remoteJs, /function trapSheetTab\(e\)/, 'remote sheet must trap Tab');
+  assert.match(remoteJs, /sheetOpen\) \{ trapSheetTab\(e\); return; \}/, 'keydown must trap Tab while sheet is open');
+  assert.match(remoteHtml, /id="rOk"[^>]*aria-label="დადასტურება \(OK\)"/, 'OK button accessible name must include OK');
+  assert.match(styleCss, /body\.collapsed aside\{[^}]*visibility:hidden/, 'collapsed sidebar must leave tab order');
+  assert.match(styleCss, /@media \(max-width:760px\)[\s\S]*?body\.collapsed aside\{[^}]*visibility:hidden/, 'mobile collapsed sidebar must leave tab order');
+  assert.match(styleCss, /\.sheet\{[^}]*overflow-y:auto/, 'PiP sheet must scroll when taller than the video');
+  assert.match(styleCss, /\.sheet-title\{[^}]*margin-top:auto/, 'PiP sheet must top-align when overflowing');
+  assert.match(styleCss, /\.mrow \.mv,[^}]*min-width:28px;min-height:28px/, 'mobile modal action targets must be >=28px');
+  assert.match(styleCss, /\.searchbar input\{[^}]*font-size:16px/, 'search input must be >=16px on iPad Safari');
+  assert.match(styleCss, /\.modal input\[type=text\]\{[^}]*font-size:16px/, 'modal inputs must be >=16px on iPad Safari');
+  assert.match(styleCss, /\.mrow input\{[^}]*font-size:16px/, 'modal row inputs must be >=16px on iPad Safari');
+  assert.match(styleCss, /\.mrow select\{[^}]*font-size:16px/, 'modal selects must be >=16px on iPad Safari');
+  assert.match(styleCss, /\.vlcbox\{[^}]*font-size:16px/, 'VLC box must be >=16px on iPad Safari');
+});
+
+test('async race guards contracts', () => {
+  assert.match(appJs, /err\.name === 'AbortError'/, 'tryPlay must ignore aborted play promises');
+  assert.match(appJs, /if \(tok !== switchToken\) return;/, 'tryPlay rejection must be scoped to the current load');
+  assert.match(appJs, /if \(bgAudioOn\) return;.*audio-only mode owns playback/, 'nativeFail must ignore background audio mode');
+  assert.match(appJs, /if \(bgAudioOn\) return;.*never re-create the video/, 'softReloadNative must ignore background audio mode');
+  assert.match(appJs, /var bgAudioGen = 0;/, 'background audio needs a generation guard');
+  assert.match(appJs, /var pos = \(urlIndex >= 0 && urlIndex < ch\.urls\.length\)/, 'background audio retry must use active fallback index');
+  assert.match(appJs, /startBgAudio\(url, function \(\) \{[\s\S]{0,130}play\(idx, 'bg-fail'\)/, 'failed hidden bg-audio start must return to video');
+  assert.match(appJs, /if \(pipRequestPending\) return;/, 'PiP must ignore double taps while pending');
+  assert.match(appJs, /safariOnVis/, 'Safari hand-off must remove its visibilitychange listener');
+  assert.match(appJs, /current !== onlineIdx \|\| switchToken !== onlineToken/, 'online recovery timer must be scoped');
+  assert.match(appJs, /resumeToken !== switchToken/, 'visibility resume timer must be scoped');
+  assert.match(appJs, /if \(stallTimer\) \{ clearTimeout\(stallTimer\); stallTimer = null; \}/, 'channel switch must clear the stall watchdog');
+  assert.match(appJs, /if \(i !== current\) ch\._status = state;/, 'probe must not overwrite active channel status');
+  assert.match(remoteJs, /if \(connectDevice\(true\)\) autoConnectTried = true;/, 'auto-connect flag must wait for iframe readiness');
+  assert.match(remoteJs, /pendingTarget = n;/, 'remote selectChannel must track an optimistic target');
+  assert.match(remoteJs, /var base = pendingTarget \|\| state\.current;/, 'remote nav must use the optimistic target');
+  assert.match(remoteJs, /idxMap\[f\] >= 0/, 'remote readStore must remap favorites after skipped rows');
 });

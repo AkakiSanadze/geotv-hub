@@ -39,6 +39,7 @@
   var autoConnectTried = false;
   var wakeLock = null;
   var lastIndex = 0;           // previous channel, for the ↩ button
+  var pendingTarget = 0;       // optimistically selected channel awaiting player state
   var previewOn = true;
   var channels = [];           // names from localStorage (same-origin store)
   var favorites = [];          // 0-based indexes
@@ -46,7 +47,8 @@
 
   function shortName(n) { return String(n || '').split(' (')[0]; }
   function escapeHtml(s) {
-    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
   function total() { return state.count || channels.length || 46; }
 
@@ -71,19 +73,21 @@
   /* first remote-control tap asks the embedded player to open the AirPlay /
      Cast picker synchronously (same click stack = still a user gesture) */
   function connectDevice(silent) {
-    if (!frame || !frame.contentWindow) return;
+    if (!frame || !frame.contentWindow) return false;
     try {
       if (typeof frame.contentWindow.__gtvRemoteConnect === 'function') {
         frame.contentWindow.__gtvRemoteConnect();
+        return true;
       } else if (!silent) {
         showHint(CONNECTING);
       }
     } catch (e) {}
+    return false;
   }
   function maybeAutoConnect() {
     if (autoConnectTried || state.airplay) return;
-    autoConnectTried = true;
-    connectDevice(true);
+    /* only consume the one-shot when the embedded player is actually ready */
+    if (connectDevice(true)) autoConnectTried = true;
   }
 
   function send(cmd, extra) {
@@ -152,22 +156,37 @@
     paintSheet();
     filterSheet();
   }
+  function clearRemoteStore() {
+    if (!channels.length && !favorites.length && !storeSig) return;
+    channels = [];
+    favorites = [];
+    storeSig = '';
+    renderFavs();
+    if (sheetBg.classList.contains('open')) renderSheet();
+  }
   function readStore() {
     try {
       var raw = localStorage.getItem(LS_KEY);
-      if (!raw) return;
+      if (!raw) { clearRemoteStore(); return; }
       var s = JSON.parse(raw);
-      if (!s || !Array.isArray(s.channels)) return;
+      if (!s || !Array.isArray(s.channels)) { clearRemoteStore(); return; }
       var list = [];
+      var idxMap = [];
       for (var i = 0; i < s.channels.length; i++) {
-        if (s.channels[i] && s.channels[i].name) list.push(String(s.channels[i].name));
+        if (s.channels[i] && s.channels[i].name) {
+          idxMap[i] = list.length;
+          list.push(String(s.channels[i].name));
+        } else {
+          idxMap[i] = -1;
+        }
       }
-      if (!list.length) return;
+      if (!list.length) { clearRemoteStore(); return; }
       var favs = [];
       if (Array.isArray(s.favorites)) {
         for (var j = 0; j < s.favorites.length; j++) {
           var f = s.favorites[j];
-          if (typeof f === 'number' && Math.floor(f) === f && f >= 0 && f < list.length && favs.indexOf(f) === -1) favs.push(f);
+          if (typeof f === 'number' && Math.floor(f) === f && f >= 0 && f < idxMap.length &&
+              idxMap[f] >= 0 && favs.indexOf(idxMap[f]) === -1) favs.push(idxMap[f]);
         }
       }
       favs = favs.slice(0, 8);
@@ -178,25 +197,50 @@
       favorites = favs;
       renderFavs();
       if (sheetBg.classList.contains('open')) renderSheet();
-    } catch (e) {}
+    } catch (e) { clearRemoteStore(); }
   }
+  var sheetReturnFocus = null;
   function openSheet() {
     readStore();
+    sheetReturnFocus = (document.activeElement && document.activeElement !== document.body &&
+      typeof document.activeElement.focus === 'function') ? document.activeElement : sheetBtn;
     sheetSearch.value = '';
     renderSheet();
     sheetBg.classList.add('open');
+    try { sheetSearch.focus(); } catch (e) {}
   }
-  function closeSheet() { sheetBg.classList.remove('open'); }
+  function closeSheet() {
+    if (!sheetBg.classList.contains('open')) return;
+    sheetBg.classList.remove('open');
+    var back = sheetReturnFocus;
+    sheetReturnFocus = null;
+    if (back && document.contains(back) && typeof back.focus === 'function') {
+      try { back.focus(); } catch (e) {}
+    }
+  }
+  function trapSheetTab(e) {
+    var items = Array.prototype.filter.call(
+      sheetBg.querySelectorAll('button:not(:disabled), input:not(:disabled), a[href]'),
+      function (el) { return el.getClientRects().length > 0; }
+    );
+    if (!items.length) return;
+    var first = items[0], last = items[items.length - 1];
+    var active = document.activeElement;
+    if (e.shiftKey) {
+      if (active === first || !sheetBg.contains(active)) { e.preventDefault(); last.focus(); }
+    } else if (active === last || !sheetBg.contains(active)) { e.preventDefault(); first.focus(); }
+  }
 
   /* ── rendering ── */
   function paint() {
-    numEl.textContent = buf ? (buf + '…') : (state.current > 0 ? String(state.current) : '—');
+    var shown = pendingTarget || state.current;
+    numEl.textContent = buf ? (buf + '…') : (shown > 0 ? String(shown) : '—');
     nameEl.textContent = state.name || NO_CHANNEL;
     statusEl.textContent = state.status === 'on' ? '● LIVE' :
       state.status === 'off' ? '● OFFLINE' :
       state.status === 'connecting' ? '● ' + CONNECTING : '';
     statusEl.className = 'r-status' + (state.status ? ' ' + state.status : '');
-    if (pNumEl) pNumEl.textContent = buf ? (buf + '…') : (state.current > 0 ? String(state.current) : '—');
+    if (pNumEl) pNumEl.textContent = buf ? (buf + '…') : (shown > 0 ? String(shown) : '—');
     if (pNameEl) pNameEl.textContent = shortName(state.name || NO_CHANNEL);
     muteBtn.textContent = state.muted ? '🔇' : '🔊';
     muteBtn.setAttribute('aria-pressed', state.muted ? 'true' : 'false');
@@ -231,7 +275,8 @@
       showHint('არხი ' + n + ' არ არსებობს');
       return false;
     }
-    lastIndex = state.current;
+    lastIndex = pendingTarget || state.current;
+    pendingTarget = n;
     buf = '';
     if (digitTimer) { clearTimeout(digitTimer); digitTimer = null; }
     okBtn.classList.remove('ready');
@@ -255,16 +300,19 @@
     digitTimer = setTimeout(commit, 700);
   }
   function nav(delta) {
-    if (state.current < 1) return;
+    var base = pendingTarget || state.current;
+    if (base < 1) return;
     var t = total();
-    var n = ((state.current - 1 + delta + t) % t) + 1;
+    var n = ((base - 1 + delta + t) % t) + 1;
     selectChannel(n);
   }
   function jumpLast() {
-    if (!lastIndex || lastIndex === state.current) return;
+    var cur = pendingTarget || state.current;
+    if (!lastIndex || lastIndex === cur) return;
     var to = lastIndex;
     if (!GeoTvRemote.validChannel(to, total())) return;
-    lastIndex = state.current;
+    lastIndex = cur;
+    pendingTarget = to;
     buf = '';
     if (digitTimer) { clearTimeout(digitTimer); digitTimer = null; }
     okBtn.classList.remove('ready');
@@ -276,6 +324,7 @@
     if (!s) return;
     if (s.current && state.current && s.current !== state.current) lastIndex = state.current;
     state.current = s.current || 0;
+    if (pendingTarget && state.current === pendingTarget) pendingTarget = 0;
     state.name = s.name || '';
     state.count = s.count || state.count;
     state.muted = !!s.muted;
@@ -334,12 +383,14 @@
     closeSheet();
   });
   document.addEventListener('keydown', function (e) {
+    var sheetOpen = sheetBg.classList.contains('open');
+    if (e.key === 'Tab' && sheetOpen) { trapSheetTab(e); return; }
     if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) {
       if (e.key === 'Escape') closeSheet();
       return;
     }
     var k = e.key;
-    if (sheetBg.classList.contains('open')) {
+    if (sheetOpen) {
       if (k === 'Escape') { e.preventDefault(); closeSheet(); }
       return;
     }

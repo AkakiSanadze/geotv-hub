@@ -119,7 +119,26 @@ function loadState() {
     var raw = localStorage.getItem(LS_KEY);
     if (raw) {
       var s = JSON.parse(raw);
-      if (s && Array.isArray(s.channels) && s.channels.length) return migrate(s);
+      var clean = (typeof GeoTvStore !== 'undefined' && GeoTvStore.sanitizeStored)
+        ? GeoTvStore.sanitizeStored(s) : null;
+      if (clean) {
+        var migrated = migrate(clean);
+        /* invariants must hold even when migrate() early-returns on a current version */
+        migrated.channels.forEach(function (c) { if (!c.cat && CAT_MAP[c.name]) c.cat = CAT_MAP[c.name]; });
+        if (migrated.filter !== 'all' && migrated.filter !== 'fav' && CATS.indexOf(migrated.filter) === -1) migrated.filter = 'all';
+        migrated.volume = (typeof migrated.volume === 'number' && isFinite(migrated.volume))
+          ? Math.min(1, Math.max(0, migrated.volume)) : 1;
+        migrated.muted = !!migrated.muted;
+        migrated.collapsed = !!migrated.collapsed;
+        if (!Array.isArray(migrated.favorites)) migrated.favorites = [];
+        migrated.favorites = migrated.favorites.filter(function (f, i, a) {
+          return typeof f === 'number' && Math.floor(f) === f && f >= 0 && f < migrated.channels.length && a.indexOf(f) === i;
+        });
+        migrated.lastChannel = (typeof migrated.lastChannel === 'number' && Math.floor(migrated.lastChannel) === migrated.lastChannel)
+          ? Math.min(Math.max(migrated.lastChannel, 0), migrated.channels.length - 1) : 0;
+        migrated.version = STORE_VERSION;
+        return migrated;
+      }
     }
   } catch (e) { /* corrupted or blocked storage — fall back to defaults */ }
   var fresh = {
@@ -223,8 +242,17 @@ function migrate(s) {
   return s;
 }
 function deepCopy(a) { return JSON.parse(JSON.stringify(a)); }
+var saveWarnAt = 0;
 function saveState() {
-  try { localStorage.setItem(LS_KEY, JSON.stringify(plainStore())); } catch (e) {}
+  try { localStorage.setItem(LS_KEY, JSON.stringify(plainStore())); return true; }
+  catch (e) {
+    var now = Date.now();
+    if (now - saveWarnAt > 5000) {
+      saveWarnAt = now;
+      try { showOsd('⚠ ცვლილებები ვერ შეინახა — საცავი მიუწვდომელია ან სავსეა', 4000); } catch (e2) {}
+    }
+    return false;
+  }
 }
 /* strip runtime-only fields (_status, _probedAt) before persisting; note stays */
 function plainStore() {
@@ -260,7 +288,10 @@ var searchProbeTimer = null;
 
 var AP_LOG_KEY = 'geotv_ap_log_v1';
 var apLogBuf = [];
-try { apLogBuf = JSON.parse(localStorage.getItem(AP_LOG_KEY) || '[]') || []; } catch (e) { apLogBuf = []; }
+try {
+  var savedLog = JSON.parse(localStorage.getItem(AP_LOG_KEY) || '[]');
+  apLogBuf = Array.isArray(savedLog) ? savedLog.filter(function (r) { return r && typeof r === 'object'; }) : [];
+} catch (e) { apLogBuf = []; }
 var apLogDirty = false;
 var apLogFlushTimer = null;
 function flushApLog() {
@@ -465,7 +496,13 @@ function play(idx, why) {
     stopBgAudio();
     centerMsg.style.display = 'none';
     centerMsg.innerHTML = '';
+  } else {
+    bgAudioFollow = false;
   }
+  if (resumeTimer) { clearTimeout(resumeTimer); resumeTimer = null; }
+  wasPlayingWhenHidden = false;
+  stalling = false;
+  if (stallTimer) { clearTimeout(stallTimer); stallTimer = null; }
   var token = ++switchToken;
   current = idx;
   urlIndex = 0;
@@ -498,9 +535,12 @@ function play(idx, why) {
 }
 
 function tryPlay() {
+  var tok = switchToken;
   var p = video.play();
   if (p && p.catch) {
-    p.catch(function () {
+    p.catch(function (err) {
+      if (tok !== switchToken) return;              // stale play from a previous channel/load
+      if (err && err.name === 'AbortError') return; // interrupted by pause/new src — not an autoplay block
       if (!GeoTVAirplay.mutedFallbackAllowed(isAirplaying())) {
         apLog('muted_fallback_blocked');
         return;
@@ -511,7 +551,9 @@ function tryPlay() {
       autoMuted = true;
       video.muted = true;
       var p2 = video.play();
-      if (p2 && p2.catch) p2.catch(function () {});
+      if (p2 && p2.catch) p2.catch(function (e2) {
+        if (e2 && e2.name === 'AbortError') return;
+      });
       showOsd('🔇 ავტოპლეი უხმოდ — დააჭირეთ 🔊 ხმის ჩასართავად');
     });
   }
@@ -583,7 +625,7 @@ function isSilk(u) { return u.indexOf('silk:') === 0; }
 function resolveSilk(slug, signal) {
   return getSilkToken().then(function (t) {
     if (signal && signal.aborted) return Promise.reject(new Error('aborted'));
-    return fetch(SILK_API + '/channel/chunk/' + slug, {
+    return fetch(SILK_API + '/channel/chunk/' + encodeURIComponent(slug), {
       headers: { Authorization: 'Bearer ' + t },
       signal: signal
     });
@@ -655,6 +697,7 @@ function loadUrl(idx, token, why) {
 
 function nativeFail(idx, token, why, reason) {
   if (token !== switchToken) return;
+  if (bgAudioOn) return;        // audio-only mode owns playback right now
   if (nativeRetryTimer) return; // one retry is already scheduled for this failure
   if (nativeRetry > 6) {
     apLog('native_fail_exhausted', { m: reason || '' });
@@ -674,6 +717,7 @@ function nativeFail(idx, token, why, reason) {
 
 function softReloadNative(idx, token, why) {
   if (token !== switchToken) return;
+  if (bgAudioOn) return;        // never re-create the video while <audio> is playing
   var ch = store.channels[idx];
   var cand = (ch && ch.urls && ch.urls[urlIndex]) || '';
   if (!cand) { tryFallback(idx, token, why); return; }
@@ -786,7 +830,9 @@ function startPlayer(idx, url, token, why) {
       bgAudioFollow = false;
       centerMsg.style.display = 'none';
       apLog('native_bg_follow', { m: why || '' });
-      startBgAudio(url);
+      startBgAudio(url, function () {
+        if (token === switchToken && current === idx) play(idx, 'bg-fail');
+      });
       return;
     }
     centerMsg.style.display = 'none';
@@ -1040,8 +1086,8 @@ function probeChannel(i, onDone, runToken) {
     delete probeTimers[i];
     var aborted = runToken !== undefined && runToken !== probeRunToken;
     if (!aborted) {
-      ch._status = state;
       ch._probedAt = Date.now();
+      if (i !== current) ch._status = state; // playback owns the active row's status
     }
     renderDot(i);
     if (onDone) onDone();
@@ -1183,7 +1229,19 @@ function commitDigits() {
 }
 document.addEventListener('keydown', function (e) {
   if ($('.overlay.open')) {
-    if (e.key === 'Escape') { e.preventDefault(); closeModal(); }
+    if (e.key === 'Escape') { e.preventDefault(); closeModal(); return; }
+    if (e.key === 'Tab') {
+      var items = Array.prototype.filter.call(
+        overlay.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled)'),
+        function (el) { return el.tabIndex !== -1 && el.getClientRects().length > 0; }
+      );
+      if (!items.length) return;
+      var first = items[0], last = items[items.length - 1];
+      var active = document.activeElement;
+      if (e.shiftKey) {
+        if (active === first || !overlay.contains(active)) { e.preventDefault(); last.focus(); }
+      } else if (active === last || !overlay.contains(active)) { e.preventDefault(); first.focus(); }
+    }
     return;
   }
   if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
@@ -1337,6 +1395,7 @@ function showPipUnavailable() {
    (iOS shows that in an in-app Safari view with Share → Open in Safari). */
 var SAFARI_HANDOFF_HOST = 'geotvhub.vercel.app';
 var safariHandoffTimer = null;
+var safariOnVis = null;
 function channelName() {
   return (current >= 0 && store.channels[current]) ? store.channels[current].name : '';
 }
@@ -1348,14 +1407,19 @@ function openInSafari() {
   closeIosSheet();
   var target = safariHandoffUrl();
   apLog('safari_handoff');
+  if (safariHandoffTimer) {
+    clearTimeout(safariHandoffTimer);
+    safariHandoffTimer = null;
+    if (safariOnVis) { document.removeEventListener('visibilitychange', safariOnVis); safariOnVis = null; }
+  }
   var left = document.hidden;
   function onVis() { if (document.hidden) left = true; }
+  safariOnVis = onVis;
   document.addEventListener('visibilitychange', onVis);
   try { window.location.href = 'x-safari-' + target; } catch (e) {}
-  if (safariHandoffTimer) clearTimeout(safariHandoffTimer);
   safariHandoffTimer = setTimeout(function () {
     safariHandoffTimer = null;
-    document.removeEventListener('visibilitychange', onVis);
+    if (safariOnVis) { document.removeEventListener('visibilitychange', safariOnVis); safariOnVis = null; }
     if (left || document.hidden) return;        // Safari opened — nothing to do
     var host = location.hostname;
     var alt = host === SAFARI_HANDOFF_HOST ? 'geotv-hub.vercel.app'
@@ -1375,6 +1439,7 @@ var bgAudio = null;
 var bgAudioOn = false;
 var bgAudioFollow = false;   // channel switched while hidden → stay audio-only
 var bgAudioErrCount = 0;
+var bgAudioGen = 0;          // invalidates pending play()/retry callbacks after stop/switch
 var lastNativeUrl = '';
 function ensureBgAudioEl() {
   if (bgAudio) return bgAudio;
@@ -1391,9 +1456,12 @@ function ensureBgAudioEl() {
   });
   bgAudio.addEventListener('error', function () {
     if (!bgAudioOn) return;
+    var gen = bgAudioGen;
     apLog('bg_audio_err');
     bgAudioErrCount++;
-    if (bgAudioErrCount <= 2) setTimeout(reloadBgAudioStream, 1500 * bgAudioErrCount);
+    if (bgAudioErrCount <= 2) setTimeout(function () {
+      if (bgAudioOn && gen === bgAudioGen) reloadBgAudioStream();
+    }, 1500 * bgAudioErrCount);
   });
   return bgAudio;
 }
@@ -1413,9 +1481,11 @@ function releaseVideoForBg() {
     try { video.load(); } catch (e) {}
   }
 }
-function startBgAudio(url) {
+function startBgAudio(url, onFail) {
   if (EMBEDDED || !IS_NATIVE || !url) return false;
   var a = ensureBgAudioEl();
+  var gen = ++bgAudioGen;
+  clearNativeRetry();
   bgAudioErrCount = 0;
   autoMuted = false;
   a.muted = !!store.muted;
@@ -1423,6 +1493,7 @@ function startBgAudio(url) {
   if (!a.muted && video.muted) { video.muted = false; syncMuteBtn(); }
   a.src = url;
   var ok = function () {
+    if (gen !== bgAudioGen) { try { a.pause(); } catch (e) {} return; }
     bgAudioOn = true;
     lastNativeUrl = url;
     releaseVideoForBg();
@@ -1433,27 +1504,39 @@ function startBgAudio(url) {
     apLog('bg_audio_on');
     try { navigator.mediaSession.playbackState = 'playing'; } catch (e) {}
   };
+  var fail = function () {
+    if (gen !== bgAudioGen) return;
+    apLog('bg_audio_fail');
+    showOsd('🎧 ფონური ხმა ვერ ჩაირთო — სცადეთ ხელახლა');
+    if (onFail) onFail();
+  };
   try {
     var p = a.play();
-    if (p && p.then) {
-      p.then(ok, function () {
-        apLog('bg_audio_fail');
-        showOsd('🎧 ფონური ხმა ვერ ჩაირთო — სცადეთ ხელახლა');
-      });
-    } else ok();
+    if (p && p.then) p.then(ok, fail);
+    else ok();
   } catch (e) {
-    apLog('bg_audio_fail');
+    fail();
     return false;
   }
   return true;
 }
 function reloadBgAudioStream() {
   if (!bgAudioOn || current < 0) return;
-  var ch = store.channels[current];
-  var cand = (ch && ch.urls && ch.urls[0]) || '';
+  var idx = current;
+  var gen = bgAudioGen;
+  var ch = store.channels[idx];
+  if (!ch || !Array.isArray(ch.urls) || !ch.urls.length) return;
+  var pos = (urlIndex >= 0 && urlIndex < ch.urls.length) ? urlIndex : 0;
+  var cand = ch.urls[pos] || '';
+  if (location.protocol === 'https:' && cand.indexOf('http://') === 0) {
+    cand = '';
+    for (var k = 0; k < ch.urls.length; k++) {
+      if (ch.urls[k].indexOf('http://') !== 0) { cand = ch.urls[k]; break; }
+    }
+  }
   if (!cand) return;
   var use = function (u) {
-    if (!bgAudioOn || !bgAudio) return;
+    if (!bgAudioOn || !bgAudio || gen !== bgAudioGen || current !== idx) return;
     lastNativeUrl = u;
     bgAudio.src = u;
     try {
@@ -1475,6 +1558,7 @@ function enterBgAudioMode() {
   startBgAudio(url);
 }
 function stopBgAudio() {
+  bgAudioGen++;
   bgAudioOn = false;
   if (bgAudio) {
     try { bgAudio.pause(); } catch (e) {}
@@ -1500,6 +1584,7 @@ function enterWebkitPiP() {
       !video.webkitSupportsPresentationMode('picture-in-picture')) return false;
   try { video.webkitSetPresentationMode('picture-in-picture'); return true; } catch (e) { return false; }
 }
+var pipRequestPending = false;
 function togglePiP() {
   if (bgAudioOn) { exitBgAudio(true); return; }
   if (document.pictureInPictureElement) {
@@ -1510,11 +1595,23 @@ function togglePiP() {
     try { video.webkitSetPresentationMode('inline'); } catch (e) {}
     return;
   }
-  var failed = function () { showPipUnavailable(); };
+  if (pipRequestPending) return;
+  var failedCalled = false;
+  var failed = function () {
+    if (failedCalled) return;
+    failedCalled = true;
+    pipRequestPending = false;
+    showPipUnavailable();
+  };
   if (typeof video.requestPictureInPicture === 'function' && document.pictureInPictureEnabled !== false) {
+    pipRequestPending = true;
     try {
       var pp = video.requestPictureInPicture();
-      if (pp && pp.catch) pp.catch(failed);
+      if (pp && pp.then) {
+        pp.then(function () { pipRequestPending = false; }, failed);
+      } else {
+        pipRequestPending = false;
+      }
     } catch (e) { failed(); }
     /* iOS Home Screen web app: requestPictureInPicture may silently no-op
        (WebKit bug 303885) instead of rejecting → do not hang on it */
@@ -1769,9 +1866,11 @@ document.addEventListener('visibilitychange', function () {
   if (wasPlayingWhenHidden) {
     if (video.paused) tryPlay();
     if (resumeTimer) clearTimeout(resumeTimer);
+    var resumeToken = switchToken;
     resumeTimer = setTimeout(function () {
       resumeTimer = null;
       if (!wasPlayingWhenHidden) return;
+      if (resumeToken !== switchToken) { wasPlayingWhenHidden = false; return; }
       if (isAirplaying()) {
         /* NEVER destroy the element while AirPlay is active: removeAttribute+load()
            ends the AVPlayer item and drops the Apple TV route. Decide softly. */
@@ -1809,9 +1908,12 @@ window.addEventListener('pagehide', flushApLog);
 window.addEventListener('online', function () {
   apLog('net_online');
   if (current < 0 || document.hidden) return;
+  var onlineIdx = current;
+  var onlineToken = switchToken;
   showOsd('⟳ ინტერნეტი დაბრუნდა — ვამოწმებ სტრიმს…');
   setTimeout(function () {
     if (current < 0 || document.hidden) return;
+    if (current !== onlineIdx || switchToken !== onlineToken) return;
     if (video.error || (!video.paused && video.readyState < 2)) {
       if (IS_NATIVE) nativeFail(current, switchToken, 'online', 'network');
       else recoverPlayback('online');
@@ -1821,6 +1923,7 @@ window.addEventListener('online', function () {
 
 /* ── settings modal ──────────────────────────────────────────────────── */
 var overlay = $('#overlay');
+var modalReturnFocus = null;
 var mMsgTimer = null;
 function mMsg(text, cls) {
   var el = $('#mMsg');
@@ -1831,6 +1934,8 @@ function mMsg(text, cls) {
   if (text) mMsgTimer = setTimeout(function () { el.textContent = ''; el.className = 'mmsg'; }, 4000);
 }
 function openModal(editIdx) {
+  modalReturnFocus = (document.activeElement && typeof document.activeElement.focus === 'function')
+    ? document.activeElement : null;
   overlay.classList.add('open');
   mMsg('');
   disarmReset();
@@ -1841,6 +1946,13 @@ function closeModal() {
   overlay.classList.remove('open');
   disarmReset();
   mMsg('');
+  var back = modalReturnFocus;
+  modalReturnFocus = null;
+  if (back && back !== document.body && document.contains(back) && typeof back.focus === 'function') {
+    try { back.focus(); } catch (e) {}
+  } else if ($('#settingsBtn')) {
+    try { $('#settingsBtn').focus(); } catch (e) {}
+  }
 }
 function catOptions(sel) {
   return CATS.map(function (c) {
@@ -1855,10 +1967,10 @@ function modalRow(c, i, isNew) {
   row.innerHTML =
     '<span class="mnum">' + (i + 1) + '</span>' +
     '<div class="mfields">' +
-      '<input type="text" value="' + escapeHtml(c.name) + '" data-nm="' + i + '" placeholder="არხის სახელი" aria-label="არხის სახელი">' +
-      '<input type="text" value="' + escapeHtml(c.urls.join(' | ')) + '" data-ur="' + i +
+      '<input type="text" maxlength="80" value="' + escapeHtml(c.name) + '" data-nm="' + i + '" placeholder="არხის სახელი" aria-label="არხის სახელი">' +
+      '<input type="text" maxlength="1000" value="' + escapeHtml(c.urls.join(' | ')) + '" data-ur="' + i +
       '" placeholder="https://…/index.m3u8 (რამდენიმე: | -ით)" aria-label="HLS ბმული">' +
-      '<input type="text" value="' + escapeHtml(c.vlcUrl || '') + '" data-vlc="' + i +
+      '<input type="text" maxlength="1000" value="' + escapeHtml(c.vlcUrl || '') + '" data-vlc="' + i +
       '" placeholder="VLC ბმული (არასავალდებულო — mpegts ან CORS-გარეშე სტრიმი)" aria-label="VLC ბმული">' +
       '<select data-cat="' + i + '" aria-label="კატეგორია">' + catOptions(c.cat || 'გასართობი') + '</select>' +
     '</div>' +
@@ -1912,11 +2024,11 @@ function collectModal() {
   store.channels.forEach(function (c) { oldByName[c.name] = c; }); // name-based: index shifts can't leak note/vlc
   var out = [];
   for (var i = 0; i < names.length; i++) {
-    var nm = names[i].value.trim();
+    var nm = names[i].value.trim().slice(0, 80);
     var u = urls[i].value.trim();
-    var v = vlcs[i] ? vlcs[i].value.trim() : '';
+    var v = vlcs[i] ? vlcs[i].value.trim().slice(0, 1000) : '';
     if (!nm || !u) continue;
-    var list = u.split('|').map(function (s) { return s.trim(); }).filter(Boolean);
+    var list = u.split('|').map(function (s) { return s.trim(); }).filter(Boolean).slice(0, 20);
     if (!list.length) continue;
     var row = names[i].closest('.mrow');
     var orig = (row && row.dataset.orig) || '';
@@ -1957,23 +2069,40 @@ $('#addRow').addEventListener('click', function () {
 });
 $('#saveModal').addEventListener('click', function () {
   var data = collectModal();
-  if (data.length) {
-    // remap favorites/current by ORIGINAL channel name before indexes shift
-    var favNames = store.favorites.map(function (f) { return store.channels[f] && store.channels[f].name; });
-    var curName = store.channels[current] ? store.channels[current].name : '';
-    store.channels = data;
-    store.favorites = [];
-    data.forEach(function (c, i) {
-      if (favNames.indexOf(c.name) !== -1 || (c._orig && favNames.indexOf(c._orig) !== -1)) store.favorites.push(i);
-    });
-    var ni = data.findIndex(function (c) { return c.name === curName || c._orig === curName; });
-    data.forEach(function (c) { delete c._orig; });
-    current = ni === -1 ? Math.max(0, Math.min(current, data.length - 1)) : ni;
-    saveState();
-    renderList();
-    probeAll();
-    play(current, 'reload');
+  if (!data.length) {
+    mMsg('მინიმუმ ერთი არხი უნდა დარჩეს — შეავსეთ სახელი და ბმული', 'err');
+    return;
   }
+  var seenNames = Object.create(null);
+  var badName = '';
+  var badUrl = '';
+  for (var vi = 0; vi < data.length; vi++) {
+    var chk = data[vi];
+    if (Object.prototype.hasOwnProperty.call(seenNames, chk.name)) { badName = chk.name; break; }
+    seenNames[chk.name] = true;
+    for (var ui = 0; ui < chk.urls.length; ui++) {
+      if (!(window.GeoTvStore && GeoTvStore.isValidUrl(chk.urls[ui]))) { badUrl = chk.urls[ui]; break; }
+    }
+    if (badUrl) break;
+    if (chk.vlcUrl && !(window.GeoTvStore && GeoTvStore.isValidVlcUrl(chk.vlcUrl))) { badUrl = chk.vlcUrl; break; }
+  }
+  if (badName) { mMsg('არხის სახელი მეორდება: ' + badName, 'err'); return; }
+  if (badUrl) { mMsg('არასწორი ბმული: ' + badUrl.slice(0, 60), 'err'); return; }
+  // remap favorites/current by ORIGINAL channel name before indexes shift
+  var favNames = store.favorites.map(function (f) { return store.channels[f] && store.channels[f].name; });
+  var curName = store.channels[current] ? store.channels[current].name : '';
+  store.channels = data;
+  store.favorites = [];
+  data.forEach(function (c, i) {
+    if (favNames.indexOf(c.name) !== -1 || (c._orig && favNames.indexOf(c._orig) !== -1)) store.favorites.push(i);
+  });
+  var ni = data.findIndex(function (c) { return c.name === curName || c._orig === curName; });
+  data.forEach(function (c) { delete c._orig; });
+  current = ni === -1 ? Math.max(0, Math.min(current, data.length - 1)) : ni;
+  saveState();
+  renderList();
+  probeAll();
+  play(current, 'reload');
   closeModal();
 });
 var resetArmed = false;
@@ -2038,10 +2167,16 @@ $('#exportBtn').addEventListener('click', function () {
   }
 });
 $('#importBtn').addEventListener('click', function () { $('#importFile').click(); });
+var MAX_IMPORT_BYTES = 2 * 1024 * 1024;
 $('#importFile').addEventListener('change', function () {
   var input = this;
   var file = input.files && input.files[0];
   if (!file) return;
+  if (file.size > MAX_IMPORT_BYTES) {
+    input.value = '';
+    mMsg('ფაილი ძალიან დიდია — მაქსიმუმ 2 MB', 'err');
+    return;
+  }
   var reader = new FileReader();
   reader.onload = function () {
     input.value = '';
